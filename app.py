@@ -1,157 +1,553 @@
 import streamlit as st
 import pandas as pd
 import matplotlib.pyplot as plt
-from phreeqpython import PhreeqPython
+import matplotlib.ticker as mticker
 
-# Configuração da Página Web
-st.set_page_config(page_title="Simulador de Hidrometalurgia", layout="wide")
+from engine import (
+    get_phreeqc, METAL_REGISTRY, obter_minerais, obter_cores,
+    nome_limpo, motor_titulacao_universal, rodar_circuito_cascata,
+    calcular_balanco_massa,
+)
+from export import exportar_csv, exportar_excel, exportar_grafico
+from locales import STRINGS
 
-# Inicializa o motor (Streamlit roda o script de cima a baixo toda vez que o usuário clica em algo)
-@st.cache_resource # Isso faz o motor carregar só 1 vez e deixa o site muito rápido!
+# ==========================================
+# PAGE CONFIG
+# ==========================================
+st.set_page_config(
+    page_title="Hydromet Simulator",
+    page_icon="⚗️",
+    layout="wide",
+)
+
+# ==========================================
+# CUSTOM CSS — Professional styling
+# ==========================================
+st.markdown("""
+<style>
+    /* ── Import professional font ── */
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    /* ── Global overrides ── */
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* ── Header banner ── */
+    .header-banner {
+        background: linear-gradient(135deg, #1A365D 0%, #2B6CB0 50%, #2C5282 100%);
+        border-radius: 8px;
+        padding: 2rem 2.5rem;
+        margin-bottom: 1.5rem;
+        color: white;
+        position: relative;
+        overflow: hidden;
+    }
+    .header-banner::before {
+        content: '';
+        position: absolute;
+        top: 0; right: 0; bottom: 0; left: 0;
+        background: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.03'%3E%3Ccircle cx='30' cy='30' r='2'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+        pointer-events: none;
+    }
+    .header-title {
+        font-size: 2rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        margin: 0 0 0.25rem 0;
+        color: #FFFFFF;
+    }
+    .header-version {
+        display: inline-block;
+        background: rgba(255,255,255,0.15);
+        border: 1px solid rgba(255,255,255,0.25);
+        border-radius: 4px;
+        padding: 0.15rem 0.5rem;
+        font-size: 0.7rem;
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        color: #E2E8F0;
+        margin-left: 0.75rem;
+        vertical-align: middle;
+    }
+    .header-subtitle {
+        font-size: 0.95rem;
+        color: #CBD5E0;
+        line-height: 1.6;
+        margin-top: 0.5rem;
+        max-width: 900px;
+    }
+    .header-badges {
+        margin-top: 0.75rem;
+        display: flex;
+        gap: 1.5rem;
+        flex-wrap: wrap;
+    }
+    .header-badge {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 0.78rem;
+        color: #A0C4E8;
+        font-weight: 500;
+    }
+    .header-badge-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #68D391;
+        display: inline-block;
+    }
+
+    /* ── Methodology section styling ── */
+    .methodology-box {
+        background: #F7FAFC;
+        border-left: 3px solid #2B6CB0;
+        border-radius: 0 6px 6px 0;
+        padding: 1rem 1.25rem;
+        font-size: 0.88rem;
+        line-height: 1.7;
+        color: #2D3748;
+        margin-bottom: 1rem;
+    }
+    .methodology-box strong {
+        color: #1A365D;
+    }
+
+    /* ── Section headers ── */
+    .section-divider {
+        border: none;
+        border-top: 1px solid #E2E8F0;
+        margin: 1.5rem 0;
+    }
+
+    /* ── Metric cards refinement ── */
+    [data-testid="stMetric"] {
+        background: #F7FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 0.75rem 1rem;
+    }
+    [data-testid="stMetricLabel"] {
+        font-size: 0.8rem !important;
+        font-weight: 600 !important;
+        color: #4A5568 !important;
+    }
+    [data-testid="stMetricValue"] {
+        font-size: 1.4rem !important;
+        font-weight: 700 !important;
+        color: #1A365D !important;
+    }
+
+    /* ── Download buttons ── */
+    .stDownloadButton > button {
+        background: #F7FAFC !important;
+        border: 1px solid #CBD5E0 !important;
+        color: #2D3748 !important;
+        font-weight: 500 !important;
+        font-size: 0.85rem !important;
+    }
+    .stDownloadButton > button:hover {
+        background: #EDF2F7 !important;
+        border-color: #2B6CB0 !important;
+        color: #2B6CB0 !important;
+    }
+
+    /* ── Hide default Streamlit header/footer ── */
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    header {visibility: hidden;}
+</style>
+""", unsafe_allow_html=True)
+
+# ==========================================
+# LANGUAGE SELECTOR (top of sidebar)
+# ==========================================
+lang_code = st.sidebar.selectbox(
+    "🌐 Language / Idioma",
+    options=['en', 'pt'],
+    format_func=lambda x: 'English' if x == 'en' else 'Português (BR)',
+    key="lang",
+)
+t = STRINGS[lang_code]
+
+st.sidebar.markdown("---")
+
+# ==========================================
+# PHREEQC ENGINE (singleton)
+# ==========================================
+@st.cache_resource
 def carregar_motor():
-    return PhreeqPython()
+    return get_phreeqc()
 
 pp = carregar_motor()
 
+
 # ==========================================
-# O NOSSO BACKEND INTACTO
+# SCIENTIFIC CHART STYLE
 # ==========================================
-def motor_titulacao_universal(parametros_agua, ions_dissolvidos, titulante, minerais_esperados, produto_alvo):
-    solucao = parametros_agua.copy()
-    solucao.update(ions_dissolvidos)
-    agua = pp.add_solution(solucao)
-    resultados = []
-    base_adicionada = 0.0
-    concentracao_inicial_alvo = agua.total(produto_alvo)
+def criar_grafico(df, titulo, metais_ativos):
+    """Publication-quality dissolved concentration vs pH chart."""
 
-    while True: 
-        estado_atual = {'Reagente_Adicionado_mmol': base_adicionada, 'pH': agua.pH}
-        for ion in ions_dissolvidos.keys():
-            nome_limpo = ion.split('(')[0]
-            estado_atual[f'{nome_limpo}_Dissolvido'] = agua.total(nome_limpo)
-            
-        resultados.append(estado_atual)
-        agua.add(titulante, 0.5)
-        base_adicionada += 0.5
-        
-        for mineral in minerais_esperados:
-            agua.desaturate(mineral)
-            
-        concentracao_atual_alvo = agua.total(produto_alvo)
-        if concentracao_atual_alvo < (concentracao_inicial_alvo * 0.99):
-            break
-        if base_adicionada > 5000:
-            break
+    fig, ax = plt.subplots(figsize=(10, 4.5))
 
-    return pd.DataFrame(resultados)
+    fig.patch.set_facecolor('#FFFFFF')
+    ax.set_facecolor('#FAFBFC')
 
-def rodar_circuito_cascata(parametros_fisicos, quimica_inicial, titulante, minerais_esperados, lista_alvos):
-    resultados_tanques = []
-    agua_atual = quimica_inicial.copy()
-    ph_atual = parametros_fisicos['pH']
-    
-    for alvo in lista_alvos:
-        fisico_atual = {'pH': ph_atual, 'temperature': parametros_fisicos.get('temperature', 25.0)}
-        df_tanque = motor_titulacao_universal(fisico_atual, agua_atual, titulante, minerais_esperados, alvo)
-        resultados_tanques.append((alvo, df_tanque)) # Guarda o nome do alvo e a tabela
-        
-        ultima_linha = df_tanque.iloc[-1]
-        ph_atual = ultima_linha['pH']
-        
-        nova_quimica = {}
-        for ion in agua_atual.keys():
-            coluna = f"{ion.split('(')[0]}_Dissolvido"
-            if coluna in ultima_linha:
-                nova_quimica[ion] = ultima_linha[coluna]
-        agua_atual = nova_quimica
+    for spine in ['top', 'right']:
+        ax.spines[spine].set_visible(False)
+    for spine in ['bottom', 'left']:
+        ax.spines[spine].set_linewidth(0.6)
+        ax.spines[spine].set_color('#CBD5E0')
 
-    return resultados_tanques
+    for chave in metais_ativos:
+        info = METAL_REGISTRY[chave]
+        coluna = f"{info['label_curto']}_Dissolvido"
+        if coluna in df.columns:
+            ax.plot(
+                df['pH'], df[coluna],
+                label=f"{info['label_curto']}",
+                color=info['color'],
+                linewidth=1.8,
+                marker='o',
+                markersize=2.2,
+                markevery=max(1, len(df) // 20),
+                zorder=3,
+            )
 
-# Adaptação da função gráfica para a Web (Streamlit não usa plt.show())
-def criar_grafico(df, titulo, ions_para_plotar):
-    fig, ax = plt.subplots(figsize=(10, 5))
-    cores = ['red', 'orange', 'blue', 'green', 'purple', 'brown'] 
-    
-    colunas_alvo = [f"{ion}_Dissolvido" for ion in ions_para_plotar if f"{ion}_Dissolvido" in df.columns]
-    
-    for i, coluna in enumerate(colunas_alvo):
-        nome_do_ion = coluna.replace('_Dissolvido', '') 
-        ax.plot(df['pH'], df[coluna], label=f'{nome_do_ion}', color=cores[i % len(cores)], linewidth=2.5)
+    ax.set_title(titulo, fontsize=11, fontweight='600', pad=14, color='#1A202C',
+                 fontfamily='Inter')
+    ax.set_xlabel(t['axis_x'], fontsize=9.5, labelpad=8, color='#4A5568')
+    ax.set_ylabel(t['axis_y'], fontsize=9.5, labelpad=8, color='#4A5568')
 
-    ax.set_title(titulo, fontsize=14)
-    ax.set_xlabel('pH da Solução', fontsize=12)
-    ax.set_ylabel('Concentração (mmol)', fontsize=12)
-    ax.legend()
-    ax.grid(True, linestyle='--', alpha=0.7)
+    ax.legend(
+        fontsize=8.5,
+        frameon=True,
+        fancybox=False,
+        edgecolor='#E2E8F0',
+        loc='upper right',
+        framealpha=0.95,
+    )
+
+    ax.grid(True, axis='y', linestyle='-', alpha=0.2, linewidth=0.5, color='#A0AEC0')
+    ax.grid(True, axis='x', linestyle=':', alpha=0.15, linewidth=0.4, color='#A0AEC0')
+    ax.tick_params(axis='both', labelsize=8.5, colors='#4A5568', length=3, width=0.5)
+    ax.yaxis.set_major_formatter(mticker.FormatStrFormatter('%.2f'))
+
+    fig.tight_layout()
     return fig
 
-# ==========================================
-# O FRONTEND VISUAL (A CARA DO SEU APP)
-# ==========================================
-st.title("🧪 Simulador de Hidrometalurgia: Precipitação Fracionada")
-st.markdown("Bem-vindo ao Gêmeo Digital. Configure os parâmetros da água bruta no painel lateral e inicie o tratamento em cascata.")
 
-# Painel Lateral (Inputs do Usuário)
-st.sidebar.header("Parâmetros Iniciais")
-ph_inicial = st.sidebar.slider("pH Inicial", 0.0, 5.0, 2.0, 0.1)
-temp = st.sidebar.number_input("Temperatura (°C)", value=25.0)
+# ==========================================
+# HEADER BANNER
+# ==========================================
+_header_badges = {
+    'en': {
+        'engine': 'PHREEQC v3 Engine',
+        'species': '8 Configurable Species',
+        'export': 'CSV / Excel / PNG Export',
+    },
+    'pt': {
+        'engine': 'Motor PHREEQC v3',
+        'species': '8 Espécies Configuráveis',
+        'export': 'Exportação CSV / Excel / PNG',
+    },
+}
+hb = _header_badges[lang_code]
+
+st.markdown(f"""
+<div class="header-banner">
+    <div class="header-title">
+        Hydromet Simulator
+        <span class="header-version">v0.3</span>
+    </div>
+    <div class="header-subtitle">
+        {t['app_subtitle'].replace('**', '').replace('*', '')}
+    </div>
+    <div class="header-badges">
+        <span class="header-badge"><span class="header-badge-dot"></span>{hb['engine']}</span>
+        <span class="header-badge"><span class="header-badge-dot"></span>{hb['species']}</span>
+        <span class="header-badge"><span class="header-badge-dot"></span>{hb['export']}</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+# Methodology section
+with st.expander(f"📖 {t['methodology_header']}"):
+    st.markdown(f"""<div class="methodology-box">{t['methodology_text']}</div>""",
+                unsafe_allow_html=True)
+
+st.markdown('<hr class="section-divider">', unsafe_allow_html=True)
+
+# ==========================================
+# SIDEBAR — INPUT PARAMETERS
+# ==========================================
+st.sidebar.header(t['sidebar_header'])
+ph_inicial = st.sidebar.slider(t['ph_label'], 0.0, 5.0, 2.0, 0.1)
+temp = st.sidebar.number_input(t['temp_label'], value=25.0, min_value=0.0, max_value=100.0)
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("Concentração de Metais (mmol)")
-fe_input = st.sidebar.number_input("Ferro Férrico - Fe(3)", value=10.0)
-al_input = st.sidebar.number_input("Alumínio - Al", value=5.0)
-ca_input = st.sidebar.number_input("Cálcio - Ca", value=15.0)
-s_input = st.sidebar.number_input("Sulfato - S(6)", value=5.0)
+st.sidebar.subheader(t['species_header'])
+st.sidebar.caption(t['species_caption'])
+
+# Dynamic metal inputs from METAL_REGISTRY
+metais_ativos = []
+quimica_bruta = {}
+label_key = f"label_{lang_code}"
+
+for chave, info in METAL_REGISTRY.items():
+    ativo = st.sidebar.checkbox(
+        info[label_key],
+        value=info['ativo_padrao'],
+        key=f"chk_{chave}",
+    )
+    if ativo:
+        conc = st.sidebar.number_input(
+            t['conc_label'].format(symbol=info['label_curto']),
+            value=info['default_mmol'],
+            min_value=0.1,
+            step=0.5,
+            key=f"conc_{chave}",
+        )
+        metais_ativos.append(chave)
+        quimica_bruta[chave] = conc
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("Configuração da Planta")
-usar_cascata = st.sidebar.checkbox("Habilitar Tratamento em Cascata", value=False)
+st.sidebar.subheader(t['plant_header'])
+usar_cascata = st.sidebar.checkbox(t['cascade_toggle'], value=False)
 
-# Se não for cascata, o usuário escolhe quem quer salvar no tanque único
-if not usar_cascata:
-    alvo_simples = st.sidebar.selectbox("Produto a salvar (Freio Inteligente):", ['Al', 'Ca'])
+# Target options (cations only, exclude S(6))
+metais_alvo_opcoes = [
+    info['label_curto']
+    for chave, info in METAL_REGISTRY.items()
+    if chave in metais_ativos and chave != 'S(6)'
+]
 
-# O Botão de Ação Protegido e Dinâmico
-if st.button("▶️ Iniciar Simulação da Planta", type="primary"):
-    with st.spinner("Calculando termodinâmica. Aguarde..."):
-        
+if usar_cascata:
+    st.sidebar.caption(t['cascade_caption'])
+    ordem_cascata = st.sidebar.multiselect(
+        t['cascade_order_label'],
+        options=metais_alvo_opcoes,
+        default=metais_alvo_opcoes[:2] if len(metais_alvo_opcoes) >= 2 else metais_alvo_opcoes,
+        key="ordem_cascata",
+    )
+else:
+    alvo_simples = st.sidebar.selectbox(
+        t['single_target_label'],
+        options=metais_alvo_opcoes if metais_alvo_opcoes else ['—'],
+        key="alvo_simples",
+    )
+
+# ==========================================
+# VALIDATION
+# ==========================================
+pode_simular = True
+if len(metais_ativos) < 2:
+    st.warning(t['warn_min_species'])
+    pode_simular = False
+
+if usar_cascata and (not metais_alvo_opcoes or len(ordem_cascata) < 1):
+    st.warning(t['warn_min_stages'])
+    pode_simular = False
+
+# ==========================================
+# RUN SIMULATION
+# ==========================================
+if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simular):
+    with st.spinner(t['spinner_text']):
+
         fisico = {'pH': ph_inicial, 'temperature': temp}
-        quimica_bruta = {'Fe(3)': fe_input, 'Al': al_input, 'Ca': ca_input, 'S(6)': s_input}
-        
-        qual_reagente = 'NaOH' 
-        quais_lodos_formam = ['Fe(OH)3(a)', 'Al(OH)3(a)', 'Gypsum'] 
+        qual_reagente = 'NaOH'
+        quais_minerais = obter_minerais(metais_ativos)
 
         try:
             if usar_cascata:
-                ordem_de_cascata = ['Al', 'Ca']
-                resultados = rodar_circuito_cascata(fisico, quimica_bruta, qual_reagente, quais_lodos_formam, ordem_de_cascata)
-                
-                st.success("Simulação em Cascata concluída!")
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    alvo1, df1 = resultados[0]
-                    # Aviso de segurança se o gráfico ficar vazio por saturação
-                    if len(df1) < 2: st.warning(f"O {alvo1} já estava saturado no início!")
-                    fig1 = criar_grafico(df1, f"Tanque 1: Salvando {alvo1}", ['Fe', 'Al', 'Ca'])
-                    st.pyplot(fig1)
-                    
-                with col2:
-                    alvo2, df2 = resultados[1]
-                    if len(df2) < 2: st.warning(f"O {alvo2} já estava saturado! Água muito concentrada.")
-                    fig2 = criar_grafico(df2, f"Tanque 2: Salvando {alvo2}", ['Fe', 'Al', 'Ca'])
-                    st.pyplot(fig2)
-            
+                # ── CASCADE MODE ──────────────────────────
+                resultados = rodar_circuito_cascata(
+                    fisico, quimica_bruta, qual_reagente,
+                    quais_minerais, ordem_cascata,
+                )
+
+                st.success(t['cascade_success'].format(n=len(resultados)))
+
+                # Summary metrics
+                cols_metricas = st.columns(len(resultados))
+                for idx, (alvo, df) in enumerate(resultados):
+                    with cols_metricas[idx]:
+                        ph_final = df['pH'].iloc[-1]
+                        reagente_total = df['Reagente_Adicionado_mmol'].iloc[-1]
+                        st.metric(
+                            label=t['stage_metric_label'].format(n=idx+1, target=alvo),
+                            value=f"pH {ph_final:.2f}",
+                            delta=f"{reagente_total:.1f} mmol NaOH",
+                        )
+
+                st.markdown("---")
+
+                # Charts in tabs
+                tabs = st.tabs([
+                    t['stage_tab_label'].format(n=i+1, target=alvo)
+                    for i, (alvo, _) in enumerate(resultados)
+                ])
+                figs = []
+                for idx, (alvo, df) in enumerate(resultados):
+                    with tabs[idx]:
+                        if len(df) < 2:
+                            st.warning(t['warn_saturated'].format(target=alvo))
+                        fig = criar_grafico(
+                            df,
+                            t['chart_title_cascade'].format(n=idx+1, target=alvo),
+                            metais_ativos,
+                        )
+                        st.pyplot(fig)
+                        figs.append(fig)
+
+                # Mass balance table
+                st.markdown("---")
+                st.subheader(t['mass_balance_header'])
+                balanco_df = calcular_balanco_massa(quimica_bruta, resultados)
+
+                # Rename columns to match locale
+                col_map = {
+                    'Estágio': t['col_stage'],
+                    'Íon': t['col_ion'],
+                    'Entrada (mmol)': t['col_input'],
+                    'Saída (mmol)': t['col_output'],
+                    'Precipitado (mmol)': t['col_precipitated'],
+                    'Remoção (%)': t['col_removal'],
+                }
+                balanco_display = balanco_df.rename(columns=col_map)
+
+                st.dataframe(
+                    balanco_display.style.format({
+                        t['col_input']: '{:.4f}',
+                        t['col_output']: '{:.4f}',
+                        t['col_precipitated']: '{:.4f}',
+                        t['col_removal']: '{:.2f}%',
+                    }),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+                # Export buttons
+                st.markdown("---")
+                st.subheader(t['export_header'])
+                col_exp1, col_exp2, col_exp3 = st.columns(3)
+
+                with col_exp1:
+                    csv_bytes = exportar_csv(resultados)
+                    st.download_button(
+                        f"📄 {t['btn_csv']}",
+                        data=csv_bytes,
+                        file_name="hydromet_results.csv",
+                        mime="text/csv",
+                    )
+                with col_exp2:
+                    excel_bytes = exportar_excel(resultados, balanco_df)
+                    st.download_button(
+                        f"📊 {t['btn_excel']}",
+                        data=excel_bytes,
+                        file_name="hydromet_results.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                with col_exp3:
+                    for idx, fig in enumerate(figs):
+                        png_bytes = exportar_grafico(fig)
+                        st.download_button(
+                            t['btn_png'].format(n=idx+1),
+                            data=png_bytes,
+                            file_name=f"hydromet_stage_{idx+1}.png",
+                            mime="image/png",
+                            key=f"dl_png_{idx}",
+                        )
+
+                # Simulation parameters
+                with st.expander(f"🔬 {t['details_header']}"):
+                    st.json({
+                        t['detail_engine']: 'PHREEQC v3 (phreeqpython)',
+                        t['detail_reagent']: qual_reagente,
+                        t['detail_increment']: '0.5 mmol/step',
+                        t['detail_minerals']: quais_minerais,
+                        t['detail_active']: metais_ativos,
+                        t['detail_cascade']: ordem_cascata,
+                        t['detail_ph']: ph_inicial,
+                        t['detail_temp']: temp,
+                    })
+
             else:
-                # MODO TANQUE ÚNICO
-                df_unico = motor_titulacao_universal(fisico, quimica_bruta, qual_reagente, quais_lodos_formam, alvo_simples)
-                st.success("Simulação de Tanque Único concluída!")
-                
-                if len(df_unico) < 2: st.warning(f"O {alvo_simples} já começou precipitando!")
-                
-                fig_unica = criar_grafico(df_unico, f"Tanque Único: Freio ativado para {alvo_simples}", ['Fe', 'Al', 'Ca'])
+                # ── SINGLE-STAGE MODE ─────────────────────
+                df_unico = motor_titulacao_universal(
+                    fisico, quimica_bruta, qual_reagente,
+                    quais_minerais, alvo_simples,
+                )
+
+                st.success(t['single_success'])
+
+                # Metrics
+                col_m1, col_m2 = st.columns(2)
+                with col_m1:
+                    st.metric(t['metric_ph'], f"{df_unico['pH'].iloc[-1]:.2f}")
+                with col_m2:
+                    st.metric(
+                        t['metric_naoh'],
+                        f"{df_unico['Reagente_Adicionado_mmol'].iloc[-1]:.1f} mmol",
+                    )
+
+                if len(df_unico) < 2:
+                    st.warning(t['warn_precipitating'].format(target=alvo_simples))
+
+                fig_unica = criar_grafico(
+                    df_unico,
+                    t['chart_title_single'].format(target=alvo_simples),
+                    metais_ativos,
+                )
                 st.pyplot(fig_unica)
-                
+
+                # Export
+                st.markdown("---")
+                st.subheader(t['export_header'])
+                col_e1, col_e2, col_e3 = st.columns(3)
+
+                resultados_single = [(alvo_simples, df_unico)]
+                with col_e1:
+                    csv_bytes = exportar_csv(resultados_single)
+                    st.download_button(
+                        f"📄 {t['btn_csv']}",
+                        data=csv_bytes,
+                        file_name="hydromet_single_stage.csv",
+                        mime="text/csv",
+                    )
+                with col_e2:
+                    excel_bytes = exportar_excel(resultados_single)
+                    st.download_button(
+                        f"📊 {t['btn_excel']}",
+                        data=excel_bytes,
+                        file_name="hydromet_single_stage.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                with col_e3:
+                    png_bytes = exportar_grafico(fig_unica)
+                    st.download_button(
+                        f"🖼️ {t['btn_png_single']}",
+                        data=png_bytes,
+                        file_name="hydromet_single_stage.png",
+                        mime="image/png",
+                    )
+
+                with st.expander(f"🔬 {t['details_header']}"):
+                    st.json({
+                        t['detail_engine']: 'PHREEQC v3 (phreeqpython)',
+                        t['detail_reagent']: qual_reagente,
+                        t['detail_increment']: '0.5 mmol/step',
+                        t['detail_minerals']: quais_minerais,
+                        t['detail_active']: metais_ativos,
+                        t['detail_target']: alvo_simples,
+                        t['detail_ph']: ph_inicial,
+                        t['detail_temp']: temp,
+                    })
+
         except Exception as e:
-            st.error("🚨 Erro de Simulação: O banco de dados rejeitou um dos parâmetros.")
-            st.warning(f"Detalhe técnico: {e}")
+            st.error(t['error_title'])
+            st.warning(t['error_detail'].format(e=e))
+            with st.expander(t['error_trace']):
+                st.exception(e)

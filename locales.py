@@ -1,0 +1,237 @@
+"""
+locales.py — Internationalization strings for the Hydromet Simulator.
+
+Provides PT-BR and EN dictionaries for all user-facing text.
+Usage:
+    from locales import STRINGS
+    t = STRINGS['en']  # or 'pt'
+    st.title(t['app_title'])
+"""
+
+STRINGS = {
+    # =====================================================================
+    # ENGLISH — Technical / Academic register
+    # =====================================================================
+    'en': {
+        # Page config
+        'page_title': 'Hydromet Simulator — Selective Precipitation',
+
+        # Header
+        'app_title': 'Hydromet Simulator',
+        'app_subtitle': (
+            '**Selective Fractionated Precipitation in Cascade Circuit** — '
+            'Thermodynamic speciation model for polymetallic brine treatment '
+            'powered by PHREEQC (Parkhurst & Appelo, 2013).'
+        ),
+
+        # Sidebar — physical parameters
+        'sidebar_header': 'Input Parameters',
+        'ph_label': 'Initial pH',
+        'temp_label': 'Temperature (°C)',
+
+        # Sidebar — chemistry
+        'species_header': 'Inlet Solution Chemistry',
+        'species_caption': 'Select dissolved species present in the feed solution and set their initial concentrations.',
+        'conc_label': '   ↳ {symbol} concentration (mmol/L)',
+
+        # Sidebar — plant config
+        'plant_header': 'Circuit Configuration',
+        'cascade_toggle': 'Enable multi-stage cascade circuit',
+        'cascade_caption': (
+            'Define the stage sequence. At each stage, base is added until '
+            'the protected species reaches its precipitation threshold (Smart Stop).'
+        ),
+        'cascade_order_label': 'Stage order (protected species):',
+        'single_target_label': 'Protected species (Smart Stop):',
+
+        # Validation
+        'warn_min_species': 'Activate at least 2 dissolved species for a valid simulation.',
+        'warn_min_stages': 'Select at least 1 stage in the cascade sequence.',
+
+        # Simulation button
+        'run_button': 'Run Simulation',
+        'spinner_text': 'Computing thermodynamic equilibrium via PHREEQC...',
+
+        # Results — cascade
+        'cascade_success': 'Cascade simulation completed — {n} stage(s)',
+        'stage_metric_label': 'Stage {n} — Protect {target}',
+        'stage_tab_label': 'Stage {n}: {target}',
+        'warn_saturated': '{target} was already saturated at inlet conditions — only 1 data point.',
+        'chart_title_cascade': 'Stage {n}: Dissolved Species vs. pH (protect {target})',
+
+        # Results — single tank
+        'single_success': 'Single-stage simulation completed.',
+        'metric_ph': 'pH at Cutoff',
+        'metric_naoh': 'NaOH Consumed',
+        'warn_precipitating': '{target} is already precipitating at inlet pH.',
+        'chart_title_single': 'Single Stage: Dissolved Species vs. pH (protect {target})',
+
+        # Mass balance
+        'mass_balance_header': 'Mass Balance Summary',
+        'col_stage': 'Stage',
+        'col_ion': 'Species',
+        'col_input': 'Inlet (mmol)',
+        'col_output': 'Outlet (mmol)',
+        'col_precipitated': 'Precipitated (mmol)',
+        'col_removal': 'Removal (%)',
+
+        # Export
+        'export_header': 'Export Results',
+        'btn_csv': 'Download CSV',
+        'btn_excel': 'Download Excel',
+        'btn_png': 'Plot — Stage {n} (PNG)',
+        'btn_png_single': 'Download Plot (PNG)',
+
+        # Technical details
+        'details_header': 'Simulation Parameters & Methodology',
+        'detail_engine': 'Thermodynamic engine',
+        'detail_reagent': 'Titrant',
+        'detail_increment': 'Titration step',
+        'detail_minerals': 'Equilibrium phases (desaturation)',
+        'detail_active': 'Active species',
+        'detail_cascade': 'Cascade sequence',
+        'detail_target': 'Protected species (Smart Stop)',
+        'detail_ph': 'Initial pH',
+        'detail_temp': 'Temperature (°C)',
+
+        # Chart axes
+        'axis_x': 'Solution pH',
+        'axis_y': 'Dissolved concentration (mmol·L⁻¹)',
+
+        # Errors
+        'error_title': 'Simulation Error: PHREEQC rejected one or more input parameters.',
+        'error_detail': 'Technical detail: {e}',
+        'error_trace': 'Full stack trace',
+
+        # Methodology
+        'methodology_header': 'Methodology',
+        'methodology_text': (
+            'Each simulation step consists of: **(1)** incremental addition of '
+            'NaOH to the solution; **(2)** PHREEQC equilibrium speciation '
+            'calculation; **(3)** forced desaturation of supersaturated mineral '
+            'phases (simulating press-filter solid/liquid separation); '
+            '**(4)** evaluation of the Smart Stop criterion — the titration '
+            'halts when the protected species concentration drops below 99% '
+            'of its initial value, indicating the onset of co-precipitation.\n\n'
+            '**Reference:** Parkhurst, D.L. and Appelo, C.A.J., 2013. '
+            'Description of input and examples for PHREEQC version 3. '
+            'U.S. Geological Survey Techniques and Methods, book 6, chap. A43.'
+        ),
+
+        # Language selector
+        'lang_label': 'Language',
+    },
+
+    # =====================================================================
+    # PORTUGUÊS BRASILEIRO — Registro técnico formal
+    # =====================================================================
+    'pt': {
+        # Page config
+        'page_title': 'Hydromet Simulator — Precipitação Seletiva',
+
+        # Header
+        'app_title': 'Hydromet Simulator',
+        'app_subtitle': (
+            '**Precipitação Fracionada Seletiva em Circuito de Cascata** — '
+            'Modelo de especiação termodinâmica para tratamento de salmouras '
+            'polimetálicas via PHREEQC (Parkhurst & Appelo, 2013).'
+        ),
+
+        # Sidebar — physical parameters
+        'sidebar_header': 'Parâmetros de Entrada',
+        'ph_label': 'pH Inicial',
+        'temp_label': 'Temperatura (°C)',
+
+        # Sidebar — chemistry
+        'species_header': 'Química da Solução de Entrada',
+        'species_caption': 'Selecione as espécies dissolvidas presentes na alimentação e defina suas concentrações iniciais.',
+        'conc_label': '   ↳ Concentração de {symbol} (mmol/L)',
+
+        # Sidebar — plant config
+        'plant_header': 'Configuração do Circuito',
+        'cascade_toggle': 'Habilitar circuito de cascata multi-estágio',
+        'cascade_caption': (
+            'Defina a sequência de estágios. Em cada estágio, a base é adicionada até '
+            'que a espécie protegida atinja seu limiar de precipitação (Smart Stop).'
+        ),
+        'cascade_order_label': 'Ordem dos estágios (espécie protegida):',
+        'single_target_label': 'Espécie protegida (Smart Stop):',
+
+        # Validation
+        'warn_min_species': 'Ative pelo menos 2 espécies dissolvidas para uma simulação válida.',
+        'warn_min_stages': 'Selecione pelo menos 1 estágio na sequência de cascata.',
+
+        # Simulation button
+        'run_button': 'Executar Simulação',
+        'spinner_text': 'Calculando equilíbrio termodinâmico via PHREEQC...',
+
+        # Results — cascade
+        'cascade_success': 'Simulação em cascata concluída — {n} estágio(s)',
+        'stage_metric_label': 'Estágio {n} — Proteger {target}',
+        'stage_tab_label': 'Estágio {n}: {target}',
+        'warn_saturated': '{target} já estava saturado nas condições de entrada — apenas 1 ponto.',
+        'chart_title_cascade': 'Estágio {n}: Concentração Dissolvida vs. pH (proteger {target})',
+
+        # Results — single tank
+        'single_success': 'Simulação de estágio único concluída.',
+        'metric_ph': 'pH no Corte',
+        'metric_naoh': 'NaOH Consumido',
+        'warn_precipitating': '{target} já está precipitando no pH de entrada.',
+        'chart_title_single': 'Estágio Único: Concentração Dissolvida vs. pH (proteger {target})',
+
+        # Mass balance
+        'mass_balance_header': 'Balanço de Massa',
+        'col_stage': 'Estágio',
+        'col_ion': 'Espécie',
+        'col_input': 'Entrada (mmol)',
+        'col_output': 'Saída (mmol)',
+        'col_precipitated': 'Precipitado (mmol)',
+        'col_removal': 'Remoção (%)',
+
+        # Export
+        'export_header': 'Exportar Resultados',
+        'btn_csv': 'Baixar CSV',
+        'btn_excel': 'Baixar Excel',
+        'btn_png': 'Gráfico — Estágio {n} (PNG)',
+        'btn_png_single': 'Baixar Gráfico (PNG)',
+
+        # Technical details
+        'details_header': 'Parâmetros e Metodologia da Simulação',
+        'detail_engine': 'Motor termodinâmico',
+        'detail_reagent': 'Titulante',
+        'detail_increment': 'Passo de titulação',
+        'detail_minerals': 'Fases em equilíbrio (desaturação)',
+        'detail_active': 'Espécies ativas',
+        'detail_cascade': 'Sequência de cascata',
+        'detail_target': 'Espécie protegida (Smart Stop)',
+        'detail_ph': 'pH inicial',
+        'detail_temp': 'Temperatura (°C)',
+
+        # Chart axes
+        'axis_x': 'pH da Solução',
+        'axis_y': 'Concentração dissolvida (mmol·L⁻¹)',
+
+        # Errors
+        'error_title': 'Erro de Simulação: O PHREEQC rejeitou um ou mais parâmetros de entrada.',
+        'error_detail': 'Detalhe técnico: {e}',
+        'error_trace': 'Stack trace completo',
+
+        # Methodology
+        'methodology_header': 'Metodologia',
+        'methodology_text': (
+            'Cada passo de simulação consiste em: **(1)** adição incremental de '
+            'NaOH à solução; **(2)** cálculo de especiação em equilíbrio via PHREEQC; '
+            '**(3)** desaturação forçada de fases minerais supersaturadas '
+            '(simulando separação sólido/líquido por filtro-prensa); '
+            '**(4)** avaliação do critério Smart Stop — a titulação é interrompida '
+            'quando a concentração da espécie protegida cai abaixo de 99% do seu '
+            'valor inicial, indicando o início da co-precipitação.\n\n'
+            '**Referência:** Parkhurst, D.L. and Appelo, C.A.J., 2013. '
+            'Description of input and examples for PHREEQC version 3. '
+            'U.S. Geological Survey Techniques and Methods, book 6, chap. A43.'
+        ),
+
+        # Language selector
+        'lang_label': 'Idioma',
+    },
+}
