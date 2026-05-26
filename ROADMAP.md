@@ -14,7 +14,8 @@
 - [x] Add configurable metal species: Mn²⁺, Zn²⁺, Cu²⁺, Ni²⁺
 - [x] Add Mg²⁺ to web interface (was CLI-only)
 - [x] Allow user to define custom cascade stage order
-- [ ] Add rare earth elements (REE) as target species
+- [x] Add rare earth elements (REE): La, Ce, Pr, Nd, Sm, Y
+- [x] Toggle between phreeqc.dat (USGS) and llnl.dat (LLNL) thermodynamic databases
 - [ ] Validate against published experimental data (literature benchmarking)
 
 ## v0.3 — Data & Export ✅

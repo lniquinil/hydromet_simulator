@@ -5,6 +5,7 @@
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.x-red.svg)](https://streamlit.io/)
 [![PHREEQC](https://img.shields.io/badge/Engine-PHREEQC-green.svg)](https://www.usgs.gov/software/phreeqc)
 [![Status](https://img.shields.io/badge/Status-v0.3-brightgreen.svg)]()
+[![REE](https://img.shields.io/badge/REE-6_Elements-purple.svg)]()
 
 ---
 
@@ -20,7 +21,8 @@ The thermodynamic engine is powered by **PHREEQC** (USGS), a geochemical speciat
 
 ## Features
 
-- **9 configurable metal species** — Fe³⁺, Al³⁺, Ca²⁺, Mg²⁺, Mn²⁺, Zn²⁺, Cu²⁺, Ni²⁺, SO₄²⁻
+- **14 configurable species** — Fe³⁺, Al³⁺, Ca²⁺, Mg²⁺, Mn²⁺, Zn²⁺, Cu²⁺, SO₄²⁻ + REE: La³⁺, Ce³⁺, Pr³⁺, Nd³⁺, Sm³⁺, Y³⁺
+- **Dual thermodynamic database** — toggle between phreeqc.dat (USGS) and llnl.dat (LLNL) for cross-validation
 - **Single-tank mode** — titrate a brine to a target pH and monitor dissolved ion evolution
 - **Cascade mode** — simulate multiple tanks in series, with configurable stage order
 - **Smart Stop** — automatic halt when target metal solubility threshold is reached
@@ -39,9 +41,15 @@ hydromet_simulator/
 ├── app.py                  # Streamlit frontend (UI only)
 ├── engine.py               # Backend: PHREEQC motor + cascade + mass balance
 ├── export.py               # Export module: CSV, Excel, PNG
+├── locales.py              # Internationalization (PT-BR / EN)
 ├── simulacao_base.py       # CLI wrapper (imports from engine.py)
 ├── requirements.txt        # Python dependencies
-├── ROADMAP.md              # Development roadmap
+├── packages.txt            # System dependencies (Streamlit Cloud)
+├── database/
+│   └── llnl.dat             # LLNL thermodynamic database (USGS)
+├── .streamlit/
+│   └── config.toml          # Theme and server settings
+├── ROADMAP.md
 └── README.md
 ```
 
@@ -116,7 +124,7 @@ After each cascade simulation, a mass balance table shows:
 See [ROADMAP.md](ROADMAP.md) for the full development plan.
 
 - [x] v0.1 — Core engine + Streamlit interface
-- [x] v0.2 — Expanded chemistry (9 metals, configurable cascade)
+- [x] v0.2 — Expanded chemistry (14 species, REE, dual database toggle)
 - [x] v0.3 — Data export (CSV, Excel, PNG) + mass balance
 - [ ] v0.4 — Process optimization (minimize NaOH, sensitivity analysis)
 - [ ] v0.5 — ML surrogate model

@@ -1,0 +1,4 @@
+# System-level packages for Streamlit Cloud (Ubuntu/Debian)
+# phreeqpython wheels include pre-compiled IPhreeqc, but we keep
+# build-essential as fallback in case pip falls back to source build.
+build-essential

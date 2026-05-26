@@ -6,7 +6,7 @@ import matplotlib.ticker as mticker
 from engine import (
     get_phreeqc, METAL_REGISTRY, obter_minerais, obter_cores,
     nome_limpo, motor_titulacao_universal, rodar_circuito_cascata,
-    calcular_balanco_massa,
+    calcular_balanco_massa, DB_PHREEQC, DB_LLNL, DB_LABELS,
 )
 from export import exportar_csv, exportar_excel, exportar_grafico
 from locales import STRINGS
@@ -174,13 +174,27 @@ t = STRINGS[lang_code]
 st.sidebar.markdown("---")
 
 # ==========================================
-# PHREEQC ENGINE (singleton)
+# DATABASE TOGGLE
+# ==========================================
+db_choice = st.sidebar.radio(
+    t['db_toggle_label'],
+    options=[DB_PHREEQC, DB_LLNL],
+    format_func=lambda x: DB_LABELS[x],
+    index=0,
+    key='db_choice',
+    help=t['db_toggle_help'],
+)
+
+st.sidebar.markdown("---")
+
+# ==========================================
+# PHREEQC ENGINE (database-aware singleton)
 # ==========================================
 @st.cache_resource
-def carregar_motor():
-    return get_phreeqc()
+def carregar_motor(database: str):
+    return get_phreeqc(database)
 
-pp = carregar_motor()
+pp = carregar_motor(db_choice)
 
 
 # ==========================================
@@ -241,15 +255,16 @@ def criar_grafico(df, titulo, metais_ativos):
 # ==========================================
 # HEADER BANNER
 # ==========================================
+_db_badge_label = t.get('db_badge_llnl') if db_choice == DB_LLNL else t.get('db_badge_phreeqc')
 _header_badges = {
     'en': {
-        'engine': 'PHREEQC v3 Engine',
-        'species': '8 Configurable Species',
+        'engine': f'Engine: {_db_badge_label}',
+        'species': '14 Configurable Species',
         'export': 'CSV / Excel / PNG Export',
     },
     'pt': {
-        'engine': 'Motor PHREEQC v3',
-        'species': '8 Espécies Configuráveis',
+        'engine': f'Motor: {_db_badge_label}',
+        'species': '14 Espécies Configuráveis',
         'export': 'Exportação CSV / Excel / PNG',
     },
 }
@@ -290,12 +305,14 @@ st.sidebar.markdown("---")
 st.sidebar.subheader(t['species_header'])
 st.sidebar.caption(t['species_caption'])
 
-# Dynamic metal inputs from METAL_REGISTRY
+# Dynamic metal inputs from METAL_REGISTRY — base metals
 metais_ativos = []
 quimica_bruta = {}
 label_key = f"label_{lang_code}"
 
 for chave, info in METAL_REGISTRY.items():
+    if info.get('grupo') != 'base':
+        continue
     ativo = st.sidebar.checkbox(
         info[label_key],
         value=info['ativo_padrao'],
@@ -307,6 +324,30 @@ for chave, info in METAL_REGISTRY.items():
             value=info['default_mmol'],
             min_value=0.1,
             step=0.5,
+            key=f"conc_{chave}",
+        )
+        metais_ativos.append(chave)
+        quimica_bruta[chave] = conc
+
+# REE section — separated visually
+st.sidebar.markdown("---")
+st.sidebar.subheader(t['ree_header'])
+st.sidebar.caption(t['ree_caption'])
+
+for chave, info in METAL_REGISTRY.items():
+    if info.get('grupo') != 'ree':
+        continue
+    ativo = st.sidebar.checkbox(
+        info[label_key],
+        value=info['ativo_padrao'],
+        key=f"chk_{chave}",
+    )
+    if ativo:
+        conc = st.sidebar.number_input(
+            t['conc_label'].format(symbol=info['label_curto']),
+            value=info['default_mmol'],
+            min_value=0.01,
+            step=0.1,
             key=f"conc_{chave}",
         )
         metais_ativos.append(chave)
@@ -358,7 +399,7 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
 
         fisico = {'pH': ph_inicial, 'temperature': temp}
         qual_reagente = 'NaOH'
-        quais_minerais = obter_minerais(metais_ativos)
+        quais_minerais = obter_minerais(metais_ativos, database=db_choice)
 
         try:
             if usar_cascata:
@@ -366,6 +407,7 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
                 resultados = rodar_circuito_cascata(
                     fisico, quimica_bruta, qual_reagente,
                     quais_minerais, ordem_cascata,
+                    database=db_choice,
                 )
 
                 st.success(t['cascade_success'].format(n=len(resultados)))
@@ -464,7 +506,7 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
                 # Simulation parameters
                 with st.expander(f"🔬 {t['details_header']}"):
                     st.json({
-                        t['detail_engine']: 'PHREEQC v3 (phreeqpython)',
+                        t['detail_engine']: f'PHREEQC v3 / {DB_LABELS[db_choice]}',
                         t['detail_reagent']: qual_reagente,
                         t['detail_increment']: '0.5 mmol/step',
                         t['detail_minerals']: quais_minerais,
@@ -479,6 +521,7 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
                 df_unico = motor_titulacao_universal(
                     fisico, quimica_bruta, qual_reagente,
                     quais_minerais, alvo_simples,
+                    database=db_choice,
                 )
 
                 st.success(t['single_success'])
@@ -536,7 +579,7 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
 
                 with st.expander(f"🔬 {t['details_header']}"):
                     st.json({
-                        t['detail_engine']: 'PHREEQC v3 (phreeqpython)',
+                        t['detail_engine']: f'PHREEQC v3 / {DB_LABELS[db_choice]}',
                         t['detail_reagent']: qual_reagente,
                         t['detail_increment']: '0.5 mmol/step',
                         t['detail_minerals']: quais_minerais,

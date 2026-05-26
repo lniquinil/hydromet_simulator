@@ -120,6 +120,27 @@ STRINGS = {
 
         # Language selector
         'lang_label': 'Language',
+
+        # Database toggle
+        'db_toggle_label': '\U0001f5c4\ufe0f Thermodynamic Database',
+        'db_toggle_help': (
+            'phreeqc.dat: USGS standard database (default). REE phases injected via '
+            'custom thermodynamic data (Wood 1990, Sholkovitz 1992).\n\n'
+            'llnl.dat: Lawrence Livermore National Laboratory database. Larger '
+            'species coverage, includes native REE hydroxide phases. Recommended '
+            'for cross-validation of REE precipitation results.'
+        ),
+        'db_badge_phreeqc': 'PHREEQC (USGS)',
+        'db_badge_llnl': 'LLNL (Lawrence Livermore)',
+
+        # REE section
+        'ree_header': 'Rare Earth Elements (REE)',
+        'ree_caption': (
+            'REE precipitate as trivalent hydroxides in the pH 6\u20138 range, '
+            'after Fe\u00b3\u207a and Al\u00b3\u207a. Typical concentrations are 10\u2013100x '
+            'lower than base metals. Precipitation order (lanthanide contraction): '
+            'Sm < Nd < Pr < Ce < La.'
+        ),
     },
 
     # =====================================================================
@@ -233,5 +254,26 @@ STRINGS = {
 
         # Language selector
         'lang_label': 'Idioma',
+
+        # Database toggle
+        'db_toggle_label': '\U0001f5c4\ufe0f Banco Termodin\u00e2mico',
+        'db_toggle_help': (
+            'phreeqc.dat: banco padr\u00e3o USGS. Fases de REE injetadas via dados '
+            'termodin\u00e2micos customizados (Wood 1990, Sholkovitz 1992).\n\n'
+            'llnl.dat: banco do Lawrence Livermore National Laboratory. Maior cobertura '
+            'de esp\u00e9cies, inclui fases nativas de hidr\u00f3xidos de REE. Recomendado '
+            'para valida\u00e7\u00e3o cruzada dos resultados de precipita\u00e7\u00e3o de REE.'
+        ),
+        'db_badge_phreeqc': 'PHREEQC (USGS)',
+        'db_badge_llnl': 'LLNL (Lawrence Livermore)',
+
+        # REE section
+        'ree_header': 'Terras Raras (REE)',
+        'ree_caption': (
+            'REE precipitam como hidr\u00f3xidos trivalentes na faixa de pH 6\u20138, '
+            'ap\u00f3s Fe\u00b3\u207a e Al\u00b3\u207a. Concentra\u00e7\u00f5es t\u00edpicas s\u00e3o 10\u2013100x '
+            'menores que os metais base. Ordem de precipita\u00e7\u00e3o (contra\u00e7\u00e3o '
+            'lantan\u00eddica): Sm < Nd < Pr < Ce < La.'
+        ),
     },
 }
