@@ -10,6 +10,8 @@ from engine import (
 )
 from export import exportar_csv, exportar_excel, exportar_grafico
 from locales import STRINGS
+from sensitivity import rodar_analise_sensibilidade, otimizar_naoh
+from economics import calcular_custo_operacional
 
 # ==========================================
 # PAGE CONFIG
@@ -311,6 +313,129 @@ def criar_grafico(df, titulo, metais_ativos):
     return fig
 
 
+def _mostrar_sensitivity(df_sens: 'pd.DataFrame', alvo: str, t: dict):
+    """Renders the sensitivity analysis tornado chart and downloadable results table."""
+    import matplotlib.patches as mpatches
+
+    col_delta = f'ΔRec_{alvo} (pp)'
+    # Fallback: use first available ΔRec column
+    delta_cols = [c for c in df_sens.columns if c.startswith('ΔRec_')]
+    if col_delta not in df_sens.columns and delta_cols:
+        col_delta = delta_cols[0]
+
+    if col_delta not in df_sens.columns:
+        st.warning("No sensitivity data available.")
+        return
+
+    # Build tornado: max absolute impact per variable
+    df_impact = (
+        df_sens.groupby('Variável')[col_delta]
+        .apply(lambda x: x.abs().max())
+        .dropna()
+        .sort_values(ascending=True)
+    )
+
+    fig_t, ax_t = plt.subplots(figsize=(9, max(3.5, len(df_impact) * 0.55)))
+    fig_t.patch.set_facecolor('#FFFFFF')
+    ax_t.set_facecolor('#FAFBFC')
+    for spine in ['top', 'right']:
+        ax_t.spines[spine].set_visible(False)
+
+    color_pos = '#48BB78'
+    color_neg = '#F56565'
+
+    for i, var in enumerate(df_impact.index):
+        sub = df_sens[df_sens['Variável'] == var]
+        for _, row in sub.iterrows():
+            val = row.get(col_delta, float('nan'))
+            if pd.isna(val):
+                continue
+            color = color_pos if val >= 0 else color_neg
+            ax_t.barh(i, val, height=0.5, color=color, alpha=0.85)
+
+    ax_t.set_yticks(range(len(df_impact)))
+    ax_t.set_yticklabels(list(df_impact.index), fontsize=9, color='#2D3748')
+    ax_t.axvline(0, color='#4A5568', linewidth=0.9)
+    ax_t.set_xlabel(t['sens_tornado_xlabel'], fontsize=9.5, color='#4A5568')
+    ax_t.set_title(t['sens_tornado_title'].format(alvo=alvo),
+                   fontsize=11, fontweight='600', color='#1A202C', pad=12)
+    ax_t.grid(True, axis='x', alpha=0.18, linewidth=0.5)
+    ax_t.tick_params(colors='#4A5568', labelsize=8.5)
+
+    legend_elems = [
+        mpatches.Patch(facecolor=color_pos, alpha=0.85, label='+10%/+20%'),
+        mpatches.Patch(facecolor=color_neg, alpha=0.85, label='−10%/−20%'),
+    ]
+    ax_t.legend(handles=legend_elems, fontsize=8, loc='lower right')
+    fig_t.tight_layout()
+    st.pyplot(fig_t)
+    plt.close(fig_t)
+
+    # Download table
+    csv_sens = df_sens.to_csv(index=False).encode('utf-8')
+    st.download_button(t['sens_download'], data=csv_sens,
+                       file_name='sensitivity_results.csv', mime='text/csv')
+
+
+def _mostrar_otimizacao(opt: dict, constraint_rec: float, t: dict):
+    """Renders the NaOH optimization curve and optimal point summary."""
+    if opt['ph_otimo'] is None:
+        st.warning("Optimization failed — no valid simulation points.")
+        return
+
+    alvo = opt['alvo']
+    df_curva = opt['df_curva']
+    col_rec = f'Recuperação {alvo} (%)'
+
+    # Result message
+    if opt['recuperacao_otima_pct'] >= constraint_rec:
+        st.success(t['optim_result_ok'].format(
+            ph=opt['ph_otimo'],
+            naoh=opt['naoh_otimo_mmol'],
+            alvo=alvo,
+            rec=opt['recuperacao_otima_pct'],
+        ))
+    else:
+        st.warning(t['optim_result_nok'].format(
+            constraint=constraint_rec,
+            ph=opt['ph_otimo'],
+            rec=opt['recuperacao_otima_pct'],
+        ))
+
+    if df_curva.empty:
+        return
+
+    # Optimization curve
+    fig_o, ax_o = plt.subplots(figsize=(8, 4))
+    fig_o.patch.set_facecolor('#FFFFFF')
+    ax_o.set_facecolor('#FAFBFC')
+    for spine in ['top', 'right']:
+        ax_o.spines[spine].set_visible(False)
+
+    ax_o.plot(df_curva['NaOH (mmol)'], df_curva[col_rec],
+              color='#2B6CB0', linewidth=1.8, marker='o', markersize=3.5, zorder=3)
+
+    # Mark optimal point
+    ax_o.scatter([opt['naoh_otimo_mmol']], [opt['recuperacao_otima_pct']],
+                 color='#E53E3E', s=80, zorder=5, label=f"Optimal (pH {opt['ph_otimo']:.2f})")
+
+    # Constraint line
+    ax_o.axhline(constraint_rec, color='#ED8936', linewidth=1.0,
+                 linestyle='--', label=f"Constraint: {constraint_rec}%")
+
+    ax_o.set_xlabel(t['optim_xlabel'], fontsize=9.5, color='#4A5568')
+    ax_o.set_ylabel(t['optim_ylabel'].format(alvo=alvo), fontsize=9.5, color='#4A5568')
+    ax_o.set_title(t['optim_curve_title'].format(alvo=alvo),
+                   fontsize=11, fontweight='600', color='#1A202C', pad=12)
+    ax_o.legend(fontsize=8.5, framealpha=0.9, edgecolor='#E2E8F0')
+    ax_o.grid(True, axis='y', alpha=0.2, linewidth=0.5)
+    ax_o.tick_params(colors='#4A5568', labelsize=8.5)
+    fig_o.tight_layout()
+    st.pyplot(fig_o)
+    plt.close(fig_o)
+
+
+
 # ==========================================
 # HEADER BANNER
 # ==========================================
@@ -454,6 +579,26 @@ else:
     )
 
 # ==========================================
+# SIDEBAR v0.4 — Economic Parameters & Analysis Toggles
+# ==========================================
+st.sidebar.markdown("---")
+st.sidebar.subheader(t['econ_header'])
+preco_naoh   = st.sidebar.number_input(t['econ_naoh_price'], value=0.50, min_value=0.01, step=0.05, format="%.2f", key='preco_naoh')
+vazao_alim   = st.sidebar.number_input(t['econ_flow'],       value=10.0, min_value=0.1,  step=1.0,  format="%.1f", key='vazao_alim')
+densidade    = st.sidebar.number_input(t['econ_density'],    value=1.05, min_value=0.5,  step=0.01, format="%.2f", key='densidade')
+
+st.sidebar.markdown("---")
+rodar_sens   = st.sidebar.checkbox(t['sens_toggle'],  value=False, key='rodar_sens')
+if rodar_sens:
+    st.sidebar.caption(t['sens_toggle_caption'])
+rodar_optim  = st.sidebar.checkbox(t['optim_toggle'], value=False, key='rodar_optim')
+if rodar_optim:
+    st.sidebar.caption(t['optim_toggle_caption'])
+    constraint_rec = st.sidebar.slider(t['optim_constraint'], 50, 99, 90, key='constraint_rec')
+else:
+    constraint_rec = 90
+
+# ==========================================
 # VALIDATION
 # ==========================================
 pode_simular = True
@@ -590,6 +735,65 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
                         t['detail_temp']: temp,
                     })
 
+                # ---- v0.4: Economic Analysis ----
+                with st.expander(t['econ_section_header'], expanded=True):
+                    df_eco, metricas = calcular_custo_operacional(
+                        resultados, quimica_bruta, preco_naoh, vazao_alim, densidade
+                    )
+                    col_e1, col_e2, col_e3 = st.columns(3)
+                    with col_e1:
+                        st.metric(t['econ_metric_naoh_h'],
+                                  f"{metricas['naoh_total_g_L']:.2f} g/L")
+                    with col_e2:
+                        st.metric(t['econ_metric_cost_h'],
+                                  f"${metricas['custo_total_usd_h']:.2f}")
+                    with col_e3:
+                        st.metric(t['econ_metric_cost_ano'],
+                                  f"${metricas['custo_total_usd_ano']:,.0f}")
+                    st.caption(t['econ_table_caption'])
+                    col_map_eco = {
+                        'Estágio':            t['econ_col_stage'],
+                        'Metal':             t['econ_col_metal'],
+                        'NaOH (g/L)':        t['econ_col_naoh_gL'],
+                        'NaOH (kg/ton)':     t['econ_col_naoh_kgton'],
+                        'Precipitado (g/L)': t['econ_col_precip'],
+                        'Custo NaOH (USD/h)': t['econ_col_cost_h'],
+                        'Custo (USD/kg metal)': t['econ_col_cost_kg'],
+                    }
+                    st.dataframe(
+                        df_eco.rename(columns=col_map_eco),
+                        use_container_width=True, hide_index=True,
+                    )
+
+                # ---- v0.4: Sensitivity Analysis ----
+                if rodar_sens:
+                    with st.expander(t['sens_section_header'], expanded=True):
+                        alvo_sens = ordem_cascata[0] if ordem_cascata else metais_ativos[0]
+                        prog_bar = st.progress(0.0)
+                        with st.spinner(t['sens_spinner']):
+                            df_sens = rodar_analise_sensibilidade(
+                                fisico, quimica_bruta, qual_reagente,
+                                quais_minerais, alvo_sens, database=db_choice,
+                                callback=lambda p: prog_bar.progress(p),
+                            )
+                        prog_bar.empty()
+                        _mostrar_sensitivity(df_sens, alvo_sens, t)
+
+                # ---- v0.4: NaOH Optimization ----
+                if rodar_optim:
+                    with st.expander(t['optim_section_header'], expanded=True):
+                        alvo_optim = ordem_cascata[0] if ordem_cascata else metais_ativos[0]
+                        prog_bar2 = st.progress(0.0)
+                        with st.spinner(t['optim_spinner']):
+                            opt = otimizar_naoh(
+                                fisico, quimica_bruta, qual_reagente,
+                                quais_minerais, alvo_optim, database=db_choice,
+                                constraint_pct=constraint_rec,
+                                callback=lambda p: prog_bar2.progress(p),
+                            )
+                        prog_bar2.empty()
+                        _mostrar_otimizacao(opt, constraint_rec, t)
+
             else:
                 # ── SINGLE-STAGE MODE ─────────────────────
                 df_unico = motor_titulacao_universal(
@@ -687,6 +891,64 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
                         t['detail_ph']: ph_inicial,
                         t['detail_temp']: temp,
                     })
+
+                # ---- v0.4: Economic Analysis ----
+                with st.expander(t['econ_section_header'], expanded=True):
+                    df_eco_s, metricas_s = calcular_custo_operacional(
+                        [(alvo_simples, df_unico)], quimica_bruta,
+                        preco_naoh, vazao_alim, densidade
+                    )
+                    col_es1, col_es2, col_es3 = st.columns(3)
+                    with col_es1:
+                        st.metric(t['econ_metric_naoh_h'],
+                                  f"{metricas_s['naoh_total_g_L']:.2f} g/L")
+                    with col_es2:
+                        st.metric(t['econ_metric_cost_h'],
+                                  f"${metricas_s['custo_total_usd_h']:.2f}")
+                    with col_es3:
+                        st.metric(t['econ_metric_cost_ano'],
+                                  f"${metricas_s['custo_total_usd_ano']:,.0f}")
+                    st.caption(t['econ_table_caption'])
+                    col_map_eco_s = {
+                        'Estágio':            t['econ_col_stage'],
+                        'Metal':             t['econ_col_metal'],
+                        'NaOH (g/L)':        t['econ_col_naoh_gL'],
+                        'NaOH (kg/ton)':     t['econ_col_naoh_kgton'],
+                        'Precipitado (g/L)': t['econ_col_precip'],
+                        'Custo NaOH (USD/h)': t['econ_col_cost_h'],
+                        'Custo (USD/kg metal)': t['econ_col_cost_kg'],
+                    }
+                    st.dataframe(
+                        df_eco_s.rename(columns=col_map_eco_s),
+                        use_container_width=True, hide_index=True,
+                    )
+
+                # ---- v0.4: Sensitivity Analysis ----
+                if rodar_sens:
+                    with st.expander(t['sens_section_header'], expanded=True):
+                        prog_bar_s = st.progress(0.0)
+                        with st.spinner(t['sens_spinner']):
+                            df_sens_s = rodar_analise_sensibilidade(
+                                fisico, quimica_bruta, qual_reagente,
+                                quais_minerais, alvo_simples, database=db_choice,
+                                callback=lambda p: prog_bar_s.progress(p),
+                            )
+                        prog_bar_s.empty()
+                        _mostrar_sensitivity(df_sens_s, alvo_simples, t)
+
+                # ---- v0.4: NaOH Optimization ----
+                if rodar_optim:
+                    with st.expander(t['optim_section_header'], expanded=True):
+                        prog_bar_o = st.progress(0.0)
+                        with st.spinner(t['optim_spinner']):
+                            opt_s = otimizar_naoh(
+                                fisico, quimica_bruta, qual_reagente,
+                                quais_minerais, alvo_simples, database=db_choice,
+                                constraint_pct=constraint_rec,
+                                callback=lambda p: prog_bar_o.progress(p),
+                            )
+                        prog_bar_o.empty()
+                        _mostrar_otimizacao(opt_s, constraint_rec, t)
 
         except Exception as e:
             st.error(t['error_title'])

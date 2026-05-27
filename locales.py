@@ -153,7 +153,55 @@ STRINGS = {
         'preset_laterite_desc': 'Ni, Co, Mn and Mg from heap leach of laterite ore.',
         'preset_lithium_desc': 'High Mg/Li ratio brine from evaporite deposit. Mg removal target.',
         'preset_loaded': 'Preset loaded. Adjust concentrations if needed, then run the simulation.',
+
+        # Economic Analysis sidebar inputs
+        'econ_header': 'Economic Parameters',
+        'econ_naoh_price': 'NaOH price (USD/kg)',
+        'econ_flow': 'Feed flow rate (m³/h)',
+        'econ_density': 'Solution density (kg/L)',
+
+        # Economic Analysis results
+        'econ_section_header': '💰 Economic Analysis (OPEX)',
+        'econ_metric_naoh_h': 'NaOH consumed',
+        'econ_metric_cost_h': 'Cost (USD/h)',
+        'econ_metric_cost_ano': 'Annual OPEX',
+        'econ_table_caption': 'Cost breakdown per stage and recovered metal',
+        'econ_col_stage': 'Stage',
+        'econ_col_metal': 'Metal',
+        'econ_col_naoh_gL': 'NaOH (g/L)',
+        'econ_col_naoh_kgton': 'NaOH (kg/ton)',
+        'econ_col_precip': 'Precipitated (g/L)',
+        'econ_col_cost_h': 'Cost NaOH (USD/h)',
+        'econ_col_cost_kg': 'Cost (USD/kg metal)',
+
+        # Sensitivity Analysis sidebar
+        'sens_toggle': 'Run Sensitivity Analysis',
+        'sens_toggle_caption': 'Evaluates ±10%/±20% variations in pH, temperature, and all feed concentrations.',
+
+        # Sensitivity Analysis results
+        'sens_section_header': '📊 Sensitivity Analysis',
+        'sens_spinner': 'Running sensitivity sweep (±10%, ±20%) across all parameters...',
+        'sens_base_case': 'Base case recovery (no variation)',
+        'sens_tornado_title': 'Impact on {alvo} Recovery — Tornado Chart',
+        'sens_tornado_xlabel': 'ΔRecovery (percentage points)',
+        'sens_table_caption': 'Full sensitivity results',
+        'sens_download': 'Download Sensitivity Results (CSV)',
+
+        # NaOH Optimization sidebar
+        'optim_toggle': 'Run NaOH Optimization',
+        'optim_toggle_caption': 'Finds the minimum NaOH that achieves the target recovery constraint.',
+        'optim_constraint': 'Minimum recovery constraint (%)',
+
+        # NaOH Optimization results
+        'optim_section_header': '⚙️ NaOH Consumption Optimization',
+        'optim_spinner': 'Sweeping initial pH to minimize NaOH...',
+        'optim_result_ok': '✅ Optimal point found — pH {ph:.2f} | NaOH: {naoh:.1f} mmol | Recovery {alvo}: {rec:.1f}%',
+        'optim_result_nok': '⚠️ No point achieves {constraint:.0f}% recovery. Best: pH {ph:.2f} | Recovery: {rec:.1f}%',
+        'optim_curve_title': 'NaOH Consumption vs. Recovery — {alvo}',
+        'optim_xlabel': 'NaOH consumed (mmol)',
+        'optim_ylabel': 'Recovery {alvo} (%)',
     },
+
 
     # =====================================================================
     # PORTUGUÊS BRASILEIRO — Registro técnico formal
@@ -299,5 +347,53 @@ STRINGS = {
         'preset_laterite_desc': 'Ni, Co, Mn e Mg de lixiviação em pilha de minério de laterita.',
         'preset_lithium_desc': 'Salmoura com alta razão Mg/Li de depósito evaporítico. Foco na remoção de Mg.',
         'preset_loaded': 'Preset carregado. Ajuste as concentrações se necessário e execute a simulação.',
+
+        # Parâmetros econômicos (sidebar)
+        'econ_header': 'Parâmetros Econômicos',
+        'econ_naoh_price': 'Preço do NaOH (USD/kg)',
+        'econ_flow': 'Vazão de alimentação (m³/h)',
+        'econ_density': 'Densidade da solução (kg/L)',
+
+        # Análise Econômica (resultados)
+        'econ_section_header': '💰 Análise Econômica (OPEX)',
+        'econ_metric_naoh_h': 'NaOH consumido',
+        'econ_metric_cost_h': 'Custo (USD/h)',
+        'econ_metric_cost_ano': 'OPEX Anual',
+        'econ_table_caption': 'Detalhamento de custo por estágio e metal recuperado',
+        'econ_col_stage': 'Estágio',
+        'econ_col_metal': 'Metal',
+        'econ_col_naoh_gL': 'NaOH (g/L)',
+        'econ_col_naoh_kgton': 'NaOH (kg/ton)',
+        'econ_col_precip': 'Precipitado (g/L)',
+        'econ_col_cost_h': 'Custo NaOH (USD/h)',
+        'econ_col_cost_kg': 'Custo (USD/kg metal)',
+
+        # Análise de Sensibilidade (sidebar)
+        'sens_toggle': 'Executar Análise de Sensibilidade',
+        'sens_toggle_caption': 'Avalia variações de ±10%/±20% no pH, temperatura e concentrações de entrada.',
+
+        # Análise de Sensibilidade (resultados)
+        'sens_section_header': '📊 Análise de Sensibilidade',
+        'sens_spinner': 'Executando varredura de sensibilidade (±10%, ±20%) sobre todos os parâmetros...',
+        'sens_base_case': 'Recuperação no caso base (sem variação)',
+        'sens_tornado_title': 'Impacto na Recuperação de {alvo} — Gráfico Tornado',
+        'sens_tornado_xlabel': 'ΔRecuperação (pontos percentuais)',
+        'sens_table_caption': 'Resultados completos da análise de sensibilidade',
+        'sens_download': 'Baixar Resultados (CSV)',
+
+        # Otimização de NaOH (sidebar)
+        'optim_toggle': 'Executar Otimização de NaOH',
+        'optim_toggle_caption': 'Encontra o mínimo de NaOH que atinge o constraint de recuperação definido.',
+        'optim_constraint': 'Recuperação mínima desejada (%)',
+
+        # Otimização de NaOH (resultados)
+        'optim_section_header': '⚙️ Otimização do Consumo de NaOH',
+        'optim_spinner': 'Varrendo pH inicial para minimizar NaOH...',
+        'optim_result_ok': '✅ Ponto ótimo encontrado — pH {ph:.2f} | NaOH: {naoh:.1f} mmol | Recuperação {alvo}: {rec:.1f}%',
+        'optim_result_nok': '⚠️ Nenhum ponto atinge {constraint:.0f}% de recuperação. Melhor: pH {ph:.2f} | Rec.: {rec:.1f}%',
+        'optim_curve_title': 'Consumo de NaOH vs. Recuperação — {alvo}',
+        'optim_xlabel': 'NaOH consumido (mmol)',
+        'optim_ylabel': 'Recuperação {alvo} (%)',
     },
 }
+
