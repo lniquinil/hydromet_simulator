@@ -173,8 +173,68 @@ t = STRINGS[lang_code]
 st.sidebar.markdown("---")
 
 # ==========================================
-# DATABASE TOGGLE
+# COMPOSITION PRESETS
 # ==========================================
+
+# Cada preset: {chave_METAL_REGISTRY: mmol, ...} + '_pH': float + '_temp': float
+COMPOSITION_PRESETS = {
+    'amd': {
+        '_pH': 2.0,
+        '_temp': 25.0,
+        'Fe(3)': 15.0,
+        'Al':    8.0,
+        'Mn(2)': 2.5,
+        'Zn':    1.5,
+        'S(6)':  80.0,
+    },
+    'laterite': {
+        '_pH': 1.5,
+        '_temp': 40.0,
+        'Fe(3)': 5.0,
+        'Al':    3.0,
+        'Mn(2)': 4.0,
+        'Mg':    12.0,
+        'S(6)':  60.0,
+    },
+    'lithium': {
+        '_pH': 7.0,
+        '_temp': 25.0,
+        'Mg':    30.0,
+        'Ca':    10.0,
+        'S(6)':  20.0,
+    },
+}
+
+st.sidebar.subheader(t['preset_header'])
+st.sidebar.caption(t['preset_caption'])
+
+preset_options = [
+    t['preset_none'],
+    t['preset_amd'],
+    t['preset_laterite'],
+    t['preset_lithium'],
+]
+preset_keys = [None, 'amd', 'laterite', 'lithium']
+
+preset_choice = st.sidebar.selectbox(
+    t['preset_header'],
+    options=range(len(preset_options)),
+    format_func=lambda i: preset_options[i],
+    key='preset_choice',
+    label_visibility='collapsed',
+)
+preset_key = preset_keys[preset_choice]
+
+# Descrição do preset selecionado
+if preset_key == 'amd':
+    st.sidebar.caption(f"📌 {t['preset_amd_desc']}")
+elif preset_key == 'laterite':
+    st.sidebar.caption(f"📌 {t['preset_laterite_desc']}")
+elif preset_key == 'lithium':
+    st.sidebar.caption(f"📌 {t['preset_lithium_desc']}")
+
+st.sidebar.markdown("---")
+
 db_choice = st.sidebar.radio(
     t['db_toggle_label'],
     options=[DB_PHREEQC, DB_LLNL],
@@ -297,8 +357,20 @@ st.markdown('<hr class="section-divider">', unsafe_allow_html=True)
 # SIDEBAR — INPUT PARAMETERS
 # ==========================================
 st.sidebar.header(t['sidebar_header'])
-ph_inicial = st.sidebar.slider(t['ph_label'], 0.0, 5.0, 2.0, 0.1)
-temp = st.sidebar.number_input(t['temp_label'], value=25.0, min_value=0.0, max_value=100.0)
+
+# Se um preset foi escolhido, usa seus valores como default para os widgets
+_preset_data = COMPOSITION_PRESETS.get(preset_key, {})
+ph_inicial = st.sidebar.slider(
+    t['ph_label'], 0.0, 7.0,
+    float(_preset_data.get('_pH', 2.0)),
+    0.1,
+)
+temp = st.sidebar.number_input(
+    t['temp_label'],
+    value=float(_preset_data.get('_temp', 25.0)),
+    min_value=0.0,
+    max_value=100.0,
+)
 
 st.sidebar.markdown("---")
 st.sidebar.subheader(t['species_header'])
@@ -312,15 +384,18 @@ label_key = f"label_{lang_code}"
 for chave, info in METAL_REGISTRY.items():
     if info.get('grupo') != 'base':
         continue
+    # Valor default: preset (se ativo) ou default do registro
+    _preset_conc = _preset_data.get(chave)
+    _default_ativo = (chave in _preset_data) if preset_key else info['ativo_padrao']
     ativo = st.sidebar.checkbox(
         info[label_key],
-        value=info['ativo_padrao'],
+        value=_default_ativo,
         key=f"chk_{chave}",
     )
     if ativo:
         conc = st.sidebar.number_input(
             t['conc_label'].format(symbol=info['label_curto']),
-            value=info['default_mmol'],
+            value=float(_preset_conc) if _preset_conc is not None else info['default_mmol'],
             min_value=0.1,
             step=0.5,
             key=f"conc_{chave}",
@@ -545,7 +620,32 @@ if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simula
                 )
                 st.pyplot(fig_unica)
 
-                # Export
+                # Mass balance (single stage)
+                st.markdown("---")
+                st.subheader(t['mass_balance_header'])
+                balanco_single_df = calcular_balanco_massa(
+                    quimica_bruta, [(alvo_simples, df_unico)]
+                )
+                col_map_single = {
+                    'Estágio': t['col_stage'],
+                    'Íon': t['col_ion'],
+                    'Entrada (mmol)': t['col_input'],
+                    'Saída (mmol)': t['col_output'],
+                    'Precipitado (mmol)': t['col_precipitated'],
+                    'Remoção (%)': t['col_removal'],
+                }
+                balanco_single_display = balanco_single_df.rename(columns=col_map_single)
+                st.dataframe(
+                    balanco_single_display.style.format({
+                        t['col_input']: '{:.4f}',
+                        t['col_output']: '{:.4f}',
+                        t['col_precipitated']: '{:.4f}',
+                        t['col_removal']: '{:.2f}%',
+                    }),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
                 st.markdown("---")
                 st.subheader(t['export_header'])
                 col_e1, col_e2, col_e3 = st.columns(3)

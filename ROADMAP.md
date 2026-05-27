@@ -24,6 +24,10 @@
 - [x] Add mass balance summary table (input vs. output per stage)
 - [x] Download button for plots (PNG)
 
+## v0.3.1 — Quick Wins ✅
+- [x] Mass balance table added to single-stage mode (was cascade-only)
+- [x] Composition presets: AMD Brine, Laterite Leach, Lithium Brine
+
 ## v0.4 — Process Optimization
 - [ ] Minimize NaOH consumption given purity constraint
 - [ ] Sensitivity analysis: pH tolerance vs. product recovery

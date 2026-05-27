@@ -141,6 +141,18 @@ STRINGS = {
             'lower than base metals. Precipitation order (lanthanide contraction): '
             'Sm < Nd < Pr < Ce < La.'
         ),
+
+        # Composition presets
+        'preset_header': 'Load Composition Preset',
+        'preset_caption': 'Pre-fill the sidebar with a typical industrial brine composition.',
+        'preset_none': '— None —',
+        'preset_amd': 'AMD Brine (Acid Mine Drainage)',
+        'preset_laterite': 'Laterite Leach Liquor',
+        'preset_lithium': 'Lithium Brine (Li/Mg separation)',
+        'preset_amd_desc': 'High Fe³⁺ and Al³⁺ from sulfidic ore oxidation. Low pH, high sulfate.',
+        'preset_laterite_desc': 'Ni, Co, Mn and Mg from heap leach of laterite ore.',
+        'preset_lithium_desc': 'High Mg/Li ratio brine from evaporite deposit. Mg removal target.',
+        'preset_loaded': 'Preset loaded. Adjust concentrations if needed, then run the simulation.',
     },
 
     # =====================================================================
@@ -275,5 +287,17 @@ STRINGS = {
             'menores que os metais base. Ordem de precipita\u00e7\u00e3o (contra\u00e7\u00e3o '
             'lantan\u00eddica): Sm < Nd < Pr < Ce < La.'
         ),
+
+        # Presets de composição
+        'preset_header': 'Carregar Preset de Composição',
+        'preset_caption': 'Preencha a sidebar com uma composição típica de salmoura industrial.',
+        'preset_none': '— Nenhum —',
+        'preset_amd': 'Salmoura AMD (Drenagem Ácida de Mina)',
+        'preset_laterite': 'Lixiviado de Laterita',
+        'preset_lithium': 'Salmoura de Lítio (separação Li/Mg)',
+        'preset_amd_desc': 'Alto Fe³⁺ e Al³⁺ da oxidação de minério sulfetado. Baixo pH, alto sulfato.',
+        'preset_laterite_desc': 'Ni, Co, Mn e Mg de lixiviação em pilha de minério de laterita.',
+        'preset_lithium_desc': 'Salmoura com alta razão Mg/Li de depósito evaporítico. Foco na remoção de Mg.',
+        'preset_loaded': 'Preset carregado. Ajuste as concentrações se necessário e execute a simulação.',
     },
 }
