@@ -119,3 +119,11 @@ def test_solutions_are_released():
 def test_preset_species_exist():
     for p in COMPOSITION_PRESETS.values():
         assert set(p['quimica']) <= set(e.METAL_REGISTRY)
+
+
+def test_amd_option_precipitates_earlier_and_leaves_phreeqc_alone():
+    q = {'Fe(3)': 10.0, 'Al': 5.0, 'S(6)': 50.0}
+    assert e.obter_minerais(q, e.DB_PHREEQC) == ['Fe(OH)3(a)', 'Al(OH)3(a)']
+    assert e.obter_minerais(q, e.DB_AMD) == ['Fe(OH)3_AMD', 'Al(OH)3_AMD']
+    assert e.fases_ausentes(['Fe(OH)3_AMD'], e.DB_PHREEQC) == ['Fe(OH)3_AMD']
+    assert run(e.DB_AMD, q, 'Al').ph < run(e.DB_PHREEQC, q, 'Al').ph

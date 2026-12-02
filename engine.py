@@ -22,7 +22,7 @@ from phreeqpython import PhreeqPython
 _DB_DIR = Path(os.path.dirname(os.path.abspath(__file__))) / 'database'
 
 # Muda sempre que um resultado numérico puder mudar (invalida pré-cálculos).
-ENGINE_VERSION = '0.5.0'
+ENGINE_VERSION = '0.5.1'
 
 PERDA_MAX_PADRAO = 0.01   # Smart Stop: para quando o alvo cai abaixo de 99% do inicial
 PH_TETO_PADRAO = 12.0
@@ -128,6 +128,22 @@ Y(OH)3
 END
 """
 
+# phreeqc.dat com Fe e Al medidos em drenagem ácida sintética (pH 3 a 4,7):
+# Mitchell & Wildeman (1996), doi:10.21000/JASMR96010681, log Ksp -38.9 +/- 0.3 (Fe)
+# e -34.1 +/- 0.5 (Al). Aqui na forma M(OH)3 + 3H+ (soma 42). Sem entalpia: use perto
+# da temperatura ambiente.
+_PHASES_AMD = """
+PHASES
+Fe(OH)3_AMD
+    Fe(OH)3 + 3H+ = Fe+3 + 3H2O
+    log_k 3.1
+Al(OH)3_AMD
+    Al(OH)3 + 3H+ = Al+3 + 3H2O
+    log_k 7.9
+END
+"""
+_MINERAIS_AMD = {'Fe(3)': 'Fe(OH)3_AMD', 'Al': 'Al(OH)3_AMD'}
+
 # Passos menores no solver: com o padrão, o llnl.dat não converge com Fe alto.
 _KNOBS = """
 KNOBS
@@ -139,9 +155,11 @@ END
 
 DB_PHREEQC = 'phreeqc.dat'
 DB_LLNL = 'llnl.dat'
+DB_AMD = 'phreeqc.dat+AMD'
 DB_LABELS = {
     DB_PHREEQC: 'PHREEQC (USGS)',
     DB_LLNL: 'LLNL (Lawrence Livermore)',
+    DB_AMD: 'PHREEQC, AMD-calibrated Fe/Al',
 }
 
 _pp_instances: dict = {}
@@ -168,6 +186,8 @@ def get_phreeqc(database: str = DB_PHREEQC) -> PhreeqPython:
             else:
                 pp = PhreeqPython(database=DB_PHREEQC)
                 pp.ip.run_string(_CUSTOM_PHASES_PHREEQC)
+                if database == DB_AMD:
+                    pp.ip.run_string(_PHASES_AMD)
             pp.ip.run_string(_KNOBS)
             _pp_instances[database] = pp
         return _pp_instances[database]
@@ -356,7 +376,9 @@ def nome_limpo(chave_ion: str) -> str:
 def obter_minerais(metais_ativos, database: str = DB_PHREEQC) -> list:
     """Return the mineral phases of the active species in the given database."""
     campo = 'mineral_llnl' if database == DB_LLNL else 'mineral'
-    fases = (METAL_REGISTRY[c][campo] for c in metais_ativos if c in METAL_REGISTRY)
+    especiais = _MINERAIS_AMD if database == DB_AMD else {}
+    fases = (especiais.get(c, METAL_REGISTRY[c][campo])
+             for c in metais_ativos if c in METAL_REGISTRY)
     return [f for f in fases if f]
 
 

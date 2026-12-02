@@ -39,7 +39,7 @@ After item 0, add global recovery and include the single-tank balance in the exp
 ---
 
 ## 3. Validation Against the Literature
-**Status: Partial.** Al measured data compared; Mg secondary source only; Fe source not accessible. See `docs/VALIDATION.md`.
+**Status: Comparison done for Fe, Al and Mg; Fe and Al disagree in the default database.** An AMD-calibrated option was added; it needs an independent study to test it. See `docs/VALIDATION.md`.
 
 Compare simulated precipitation curves with published solubility data for a few well-documented cases (Fe(III), Al, Mg hydroxides). Verify every value in the original source before citing it. Report the discrepancies honestly, including where the model disagrees.
 
@@ -90,7 +90,7 @@ Cost is computed per ton of solution, but the plan calls for per ton of ore. Add
 ---
 
 ## 8. Synthetic Dataset Generator + ML Surrogate Model
-**Status: Not done. Blocked by item 3.**
+**Status: Not done. Waiting for an independent test of the AMD-calibrated option (item 3).**
 
 Only after items 0 to 3. Generate the dataset offline (Parquet), never inside the app. A surrogate of a deterministic simulator is justified by speed for optimization, so the evaluation must be on inlet conditions never seen in training, and the comparison against running PHREEQC directly must be reported honestly.
 

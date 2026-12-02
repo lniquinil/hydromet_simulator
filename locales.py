@@ -77,7 +77,8 @@ STRINGS = {
         'db_toggle_label': '🗄️ Thermodynamic Database',
         'db_toggle_help': 'phreeqc.dat: freshly formed (amorphous) Fe and Al hydroxides; REE added by this '
                           'project.\n\nllnl.dat: Al precipitates as gibbsite (more crystalline, less '
-                          'soluble); Cu(OH)2 and Y(OH)3 added by this project.',
+                          'soluble); Cu(OH)2 and Y(OH)3 added by this project.\n\nAMD-calibrated: phreeqc.dat with Fe and '
+                          'Al constants from one acid mine drainage study (Mitchell & Wildeman, 1996), pH 3 to 4.7.',
         'preset_header': 'Load Composition Preset',
         'preset_caption': 'Illustrative feeds. Each one replaces all inputs below.',
         'preset_none': '— None —',
@@ -178,7 +179,8 @@ STRINGS = {
         'db_toggle_label': '🗄️ Banco Termodinâmico',
         'db_toggle_help': 'phreeqc.dat: hidróxidos de Fe e Al recém-formados (amorfos); REE adicionadas '
                           'pelo projeto.\n\nllnl.dat: Al precipita como gibbsita (mais cristalina, menos '
-                          'solúvel); Cu(OH)2 e Y(OH)3 adicionados pelo projeto.',
+                          'solúvel); Cu(OH)2 e Y(OH)3 adicionados pelo projeto.\n\nAMD-calibrated: phreeqc.dat com as '
+                          'constantes de Fe e Al de um estudo de drenagem ácida (Mitchell e Wildeman, 1996), pH 3 a 4,7.',
         'preset_header': 'Carregar Preset de Composição',
         'preset_caption': 'Composições ilustrativas. Cada uma substitui todas as entradas abaixo.',
         'preset_none': '— Nenhum —',

@@ -17,7 +17,7 @@
 - [x] Add rare earth elements (REE): La, Ce, Pr, Nd, Sm, Y
 - [x] Toggle between phreeqc.dat (USGS) and llnl.dat (LLNL) thermodynamic databases
 - [ ] Add Ni²⁺ (not in phreeqc.dat)
-- [ ] (partial: Al only, see docs/VALIDATION.md) Validate against published experimental data (literature benchmarking)
+- [ ] (Fe, Al, Mg compared; Fe and Al disagree, see docs/VALIDATION.md) Validate against published experimental data (literature benchmarking)
 
 ## v0.3 — Data & Export ✅
 - [x] Export simulation results to CSV
