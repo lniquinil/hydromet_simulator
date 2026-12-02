@@ -12,7 +12,7 @@ sys.path.insert(0, RAIZ)
 
 import pandas as pd
 
-from engine import DB_AMD, DB_LLNL, DB_PHREEQC, get_phreeqc
+from engine import DB_AMD, DB_LLNL, DB_PHREEQC, DB_SULFATO, get_phreeqc
 
 # Hem & Roberson (1967), USGS WSP 1827-A, table 2: dissolved Al (mol/L), solutions 1-5.
 # The scan lost the exponent of the column; 1e-4 was recovered from the activities and
@@ -27,7 +27,8 @@ CHAVE = {'Fe': 'Fe(3)', 'Al': 'Al'}
 FASES = [(DB_PHREEQC, 'Fe', 'Fe(OH)3(a)'), (DB_LLNL, 'Fe', 'Fe(OH)3'),
          (DB_PHREEQC, 'Al', 'Al(OH)3(a)'), (DB_PHREEQC, 'Al', 'Gibbsite'), (DB_LLNL, 'Al', 'Gibbsite'),
          # calibrado com os próprios dados ácidos: ali é conferência, não validação
-         (DB_AMD, 'Fe', 'Fe(OH)3_AMD'), (DB_AMD, 'Al', 'Al(OH)3_AMD')]
+         (DB_AMD, 'Fe', 'Fe(OH)3_AMD'), (DB_AMD, 'Al', 'Al(OH)3_AMD'),
+         (DB_SULFATO, 'Fe', 'Schwertmannite'), (DB_SULFATO, 'Al', 'Basaluminite')]
 # The paper does not give the sulfate level of each sample, so three levels are tried.
 SULFATO_MMOL = (1.0, 10.0, 50.0)
 
@@ -59,7 +60,7 @@ def solubilidade_mmol(db, elemento, fase, ph, sulfato):
 if __name__ == '__main__':
     linhas = []
     for db, el, fase in FASES:
-        if el != 'Al':
+        if el != 'Al' or fase == 'Basaluminite':    # aquele estudo não tinha sulfato
             continue
         pp = get_phreeqc(db)
         for ph, med in AL_ALCALINO.items():

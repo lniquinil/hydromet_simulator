@@ -77,7 +77,8 @@ def test_cascade_conserves_mass(db):
     g = e.calcular_balanco_global(tanques).set_index('Íon')
     assert g['Erro de fechamento (mmol)'].abs().max() < 1e-6
     assert (g['Precipitado (mmol)'] > -1e-6).all()
-    assert g.loc['S', 'Precipitado (mmol)'] == pytest.approx(0, abs=1e-3)
+    if db != e.DB_SULFATO:
+        assert g.loc['S', 'Precipitado (mmol)'] == pytest.approx(0, abs=1e-3)
 
 
 @pytest.mark.parametrize('db', DBS)
@@ -127,3 +128,19 @@ def test_amd_option_precipitates_earlier_and_leaves_phreeqc_alone():
     assert e.obter_minerais(q, e.DB_AMD) == ['Fe(OH)3_AMD', 'Al(OH)3_AMD']
     assert e.fases_ausentes(['Fe(OH)3_AMD'], e.DB_PHREEQC) == ['Fe(OH)3_AMD']
     assert run(e.DB_AMD, q, 'Al').ph < run(e.DB_PHREEQC, q, 'Al').ph
+
+
+@pytest.mark.parametrize('chave, fase, metal_por_s', [
+    ('Al', 'Basaluminite', 4.0), ('Fe(3)', 'Schwertmannite', 8 / 1.26)])
+def test_sulfate_solid_removes_metal_and_sulfate_in_its_formula_ratio(chave, fase, metal_por_s):
+    q = {chave: 10.0, 'S(6)': 50.0}
+    r = e.motor_titulacao_universal(
+        P, q, 'NaOH', [fase], chave, database=e.DB_SULFATO, perda_max=0.5)
+    ion = e.nome_limpo(chave)
+    metal, s = r.entrada[ion] - r.saida[ion], r.entrada['S'] - r.saida['S']
+    assert metal > 1 and metal / s == pytest.approx(metal_por_s, rel=1e-3)
+
+
+def test_sulfate_option_needs_sulfate():
+    assert 'Basaluminite' in e.obter_minerais(['Al', 'S(6)'], e.DB_SULFATO)
+    assert e.obter_minerais(['Al'], e.DB_SULFATO) == ['Al(OH)3(a)']

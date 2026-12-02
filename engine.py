@@ -22,7 +22,7 @@ from phreeqpython import PhreeqPython
 _DB_DIR = Path(os.path.dirname(os.path.abspath(__file__))) / 'database'
 
 # Muda sempre que um resultado numérico puder mudar (invalida pré-cálculos).
-ENGINE_VERSION = '0.5.1'
+ENGINE_VERSION = '0.5.2'
 
 PERDA_MAX_PADRAO = 0.01   # Smart Stop: para quando o alvo cai abaixo de 99% do inicial
 PH_TETO_PADRAO = 12.0
@@ -144,6 +144,20 @@ END
 """
 _MINERAIS_AMD = {'Fe(3)': 'Fe(OH)3_AMD', 'Al': 'Al(OH)3_AMD'}
 
+# Sólidos com sulfato, copiados do suplemento de Nordstrom (2020), doi:10.3390/min10060547.
+# Entram junto com os hidróxidos do phreeqc.dat: forma-se o menos solúvel. Sem entalpia.
+_PHASES_SULFATO = """
+PHASES
+Schwertmannite
+    Fe8O8(SO4)1.26(OH)5.48 + 21.48H+ = 8Fe+3 + 1.26SO4-2 + 13.48H2O
+    log_k 18.5
+Basaluminite
+    Al4(OH)10SO4 + 10H+ = 4Al+3 + SO4-2 + 10H2O
+    log_k 24.0
+END
+"""
+_MINERAIS_SULFATO = {'Fe(3)': 'Schwertmannite', 'Al': 'Basaluminite'}
+
 # Passos menores no solver: com o padrão, o llnl.dat não converge com Fe alto.
 _KNOBS = """
 KNOBS
@@ -156,10 +170,12 @@ END
 DB_PHREEQC = 'phreeqc.dat'
 DB_LLNL = 'llnl.dat'
 DB_AMD = 'phreeqc.dat+AMD'
+DB_SULFATO = 'phreeqc.dat+sulfate'
 DB_LABELS = {
     DB_PHREEQC: 'PHREEQC (USGS)',
     DB_LLNL: 'LLNL (Lawrence Livermore)',
     DB_AMD: 'PHREEQC, AMD-calibrated Fe/Al',
+    DB_SULFATO: 'PHREEQC + Fe/Al sulfate solids',
 }
 
 _pp_instances: dict = {}
@@ -188,6 +204,8 @@ def get_phreeqc(database: str = DB_PHREEQC) -> PhreeqPython:
                 pp.ip.run_string(_CUSTOM_PHASES_PHREEQC)
                 if database == DB_AMD:
                     pp.ip.run_string(_PHASES_AMD)
+                elif database == DB_SULFATO:
+                    pp.ip.run_string(_PHASES_SULFATO)
             pp.ip.run_string(_KNOBS)
             _pp_instances[database] = pp
         return _pp_instances[database]
@@ -379,7 +397,10 @@ def obter_minerais(metais_ativos, database: str = DB_PHREEQC) -> list:
     especiais = _MINERAIS_AMD if database == DB_AMD else {}
     fases = (especiais.get(c, METAL_REGISTRY[c][campo])
              for c in metais_ativos if c in METAL_REGISTRY)
-    return [f for f in fases if f]
+    minerais = [f for f in fases if f]
+    if database == DB_SULFATO and 'S(6)' in metais_ativos:
+        minerais += [f for c, f in _MINERAIS_SULFATO.items() if c in metais_ativos]
+    return minerais
 
 
 def fases_ausentes(minerais, database: str = DB_PHREEQC) -> list:

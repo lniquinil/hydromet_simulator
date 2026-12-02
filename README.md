@@ -5,13 +5,13 @@ Brines from mining often mix Fe, Al, Ca, Mg, Mn, Zn, Cu, rare earths and sulfate
 
 ## Status
 
-Version 0.5 (see `ENGINE_VERSION` in `engine.py`). Against published measurements, Mg is close, but **Fe and Al are far too soluble in acid water** in the default database. The AMD-calibrated option fits one study; an independent field test gave mixed results. Read [docs/VALIDATION.md](docs/VALIDATION.md) before using the numbers. The ML module does not exist yet.
+Version 0.5 (see `ENGINE_VERSION` in `engine.py`). Against published measurements, Mg is close, but **Fe and Al are far too soluble in acid water** in the default database. The AMD-calibrated and sulfate-solid options are closer on laboratory data, but field results are mixed. Read [docs/VALIDATION.md](docs/VALIDATION.md) before using the numbers. The ML module does not exist yet.
 
 ## Features
 
 - Single tank or cascade. Solution flows one way, from each tank to the next.
 - Smart Stop with adjustable loss limit, plus pH ceiling and NaOH and time limits. The app says which one stopped the run.
-- Three chemistry options: `phreeqc.dat` (default), `llnl.dat`, and `phreeqc.dat` with Fe and Al calibrated to one acid mine drainage study. A missing mineral raises an error.
+- Four chemistry options: `phreeqc.dat` (default), `llnl.dat`, `phreeqc.dat` with Fe and Al calibrated to one acid mine drainage study, and `phreeqc.dat` with two sulfate solids (schwertmannite and basaluminite). A missing mineral raises an error.
 - Mass balance per stage and overall.
 - NaOH optimization: most impurities removed for a maximum loss of the protected metal.
 - Sensitivity to cutoff pH, temperature and concentrations.
