@@ -1,223 +1,113 @@
 """
-sensitivity.py — Sensitivity Analysis and NaOH Optimization for the Hydromet Simulator.
+sensitivity.py - NaOH optimizer and sensitivity analysis.
 
-Provides three functions:
-- calcular_recuperacao: compute per-metal recovery (%) from a simulation DataFrame
-- rodar_analise_sensibilidade: one-at-a-time parameter sweep, returns ΔRecovery per variable
-- otimizar_naoh: grid search over initial pH to minimize NaOH given a recovery constraint
+Both use the definitions of engine.py: impurity removal and protected-metal loss.
 """
 
-import numpy as np
 import pandas as pd
 
-from engine import motor_titulacao_universal, nome_limpo, DB_PHREEQC
+from engine import (
+    DB_PHREEQC, PH_TETO_PADRAO, TEMPO_MAX_PADRAO_S, motor_titulacao_universal,
+    nome_limpo, perda_alvo, remocao_impurezas,
+)
+
+# Ganho de remoção (pontos percentuais) abaixo do qual não vale gastar mais base
+TOLERANCIA_PP = 0.1
 
 
-# =====================================================================
-# HELPER — recovery from simulation output
-# =====================================================================
-def calcular_recuperacao(quimica_inicial: dict, ultima_linha: pd.Series) -> dict:
-    """Calculates per-species removal (%) between feed and the last simulation step.
-
-    Args:
-        quimica_inicial: {phreeqc_key: mmol/L} — original feed concentrations
-        ultima_linha: last row of a simulation DataFrame
-
-    Returns:
-        dict {element_symbol: removal_%}
-    """
-    rec = {}
-    for ion, entrada in quimica_inicial.items():
-        base = nome_limpo(ion)
-        col = f'{base}_Dissolvido'
-        if col in ultima_linha and entrada > 0:
-            saida = float(ultima_linha[col])
-            precipitado = max(0.0, entrada - saida)
-            rec[base] = round(precipitado / entrada * 100, 2)
-    return rec
-
-
-# =====================================================================
-# SENSITIVITY ANALYSIS — one-at-a-time parameter sweep
-# =====================================================================
-def rodar_analise_sensibilidade(
-    parametros_base: dict,
-    quimica_base: dict,
-    titulante: str,
-    minerais: list,
-    alvo: str,
-    database: str = DB_PHREEQC,
-    variacoes: tuple = (-0.20, -0.10, 0.10, 0.20),
-    callback=None,
-) -> pd.DataFrame:
-    """One-at-a-time sensitivity: varies each input parameter and measures recovery change.
-
-    For each variable (pH, temperature, and each dissolved species concentration),
-    applies the fractional changes defined in 'variacoes' and records the change
-    in recovery (ΔRecovery in percentage points) for every active metal.
-
-    Args:
-        parametros_base: {'pH': float, 'temperature': float}
-        quimica_base: {phreeqc_key: mmol/L}
-        titulante: base reagent (e.g., 'NaOH')
-        minerais: mineral phases to desaturate at each step
-        alvo: protected species symbol (Smart Stop target, e.g., 'Al')
-        database: PHREEQC database identifier
-        variacoes: fractional deviations to apply (e.g., -0.10 = −10%)
-        callback: optional callable(progress: float 0→1) for progress bar
-
-    Returns:
-        pd.DataFrame with columns:
-            Variável, Variação (%), Rec_<metal>_base (%), Rec_<metal> (%), ΔRec_<metal> (pp)
-    """
-    # --- Base case ---
-    df_base = motor_titulacao_universal(
-        parametros_base, quimica_base, titulante, minerais, alvo, database=database,
-    )
-    rec_base = calcular_recuperacao(quimica_base, df_base.iloc[-1])
-    metais = list(rec_base.keys())
-
-    # Build variable list: physical params first, then concentrations
-    variaveis = {
-        'pH': ('fisica', 'pH', parametros_base['pH']),
-        'Temperatura (°C)': ('fisica', 'temperature', parametros_base.get('temperature', 25.0)),
-    }
-    for k, v in quimica_base.items():
-        label = f'[{nome_limpo(k)}]₀'
-        variaveis[label] = ('quimica', k, v)
-
-    total = len(variaveis) * len(variacoes)
-    step = 0
+def _curva(r) -> pd.DataFrame:
+    """Impurity removal and protected-metal loss along one titration."""
     linhas = []
-
-    for nome_var, (tipo, chave_original, valor_base) in variaveis.items():
-        for var_frac in variacoes:
-            novo = valor_base * (1 + var_frac)
-
-            # Physical bounds
-            if chave_original == 'pH':
-                novo = max(0.01, min(13.9, novo))
-            elif chave_original == 'temperature':
-                novo = max(1.0, min(95.0, novo))
-            else:
-                novo = max(0.001, novo)
-
-            # Build modified parameter sets
-            params_mod = parametros_base.copy()
-            quimica_mod = quimica_base.copy()
-
-            if tipo == 'fisica':
-                params_mod[chave_original] = novo
-            else:
-                quimica_mod[chave_original] = novo
-
-            try:
-                df_mod = motor_titulacao_universal(
-                    params_mod, quimica_mod, titulante, minerais, alvo, database=database,
-                )
-                rec_mod = calcular_recuperacao(quimica_mod, df_mod.iloc[-1])
-            except Exception:
-                rec_mod = {m: float('nan') for m in metais}
-
-            linha = {
-                'Variável': nome_var,
-                'Variação (%)': int(var_frac * 100),
-            }
-            for metal in metais:
-                base_val = rec_base.get(metal, 0.0)
-                mod_val = rec_mod.get(metal, float('nan'))
-                delta = (round(mod_val - base_val, 2)
-                         if not pd.isna(mod_val) else float('nan'))
-                linha[f'Rec_{metal}_base (%)'] = base_val
-                linha[f'Rec_{metal} (%)'] = mod_val
-                linha[f'ΔRec_{metal} (pp)'] = delta
-            linhas.append(linha)
-
-            step += 1
-            if callback:
-                callback(step / total)
-
+    for _, row in r.df.iterrows():
+        saida = {i: row[f'{i}_Dissolvido'] for i in r.entrada}
+        linhas.append({
+            'pH': row['pH'], 'NaOH (mmol)': row['Reagente_Adicionado_mmol'],
+            'Remoção impurezas (%)': remocao_impurezas(r.entrada, saida, r.alvo),
+            'Perda alvo (%)': perda_alvo(r.entrada, saida, r.alvo),
+        })
     return pd.DataFrame(linhas)
 
 
-# =====================================================================
-# NAOH OPTIMIZATION — grid search over initial pH
-# =====================================================================
-def otimizar_naoh(
-    parametros_base: dict,
-    quimica_base: dict,
-    titulante: str,
-    minerais: list,
-    alvo: str,
-    database: str = DB_PHREEQC,
-    constraint_pct: float = 90.0,
-    n_pontos: int = 25,
-    callback=None,
-) -> dict:
-    """Grid search over initial pH to minimize NaOH while meeting a recovery constraint.
+def otimizar_naoh(parametros_base, quimica_base, titulante, minerais, alvo,
+                  database: str = DB_PHREEQC, perda_max_pct: float = 1.0,
+                  ph_teto: float = PH_TETO_PADRAO,
+                  tempo_max_s: float = TEMPO_MAX_PADRAO_S) -> dict:
+    """Maximize impurity removal subject to a maximum protected-metal loss.
 
-    Sweeps initial pH from parametros_base['pH'] up to pH 12, running the
-    full titration for each point. Finds the operating point that minimizes
-    NaOH consumption while achieving at least constraint_pct% recovery.
-
-    Args:
-        constraint_pct: minimum acceptable removal (%) for the target metal
-        n_pontos: number of grid points in the pH sweep
-        callback: optional callable(progress: float 0→1)
+    One titration from the real inlet pH visits every dose, so all the NaOH is
+    counted. Among points within TOLERANCIA_PP of the best removal, the one using
+    the least NaOH wins. 'Pareto' marks points no other point beats on both NaOH
+    and removal.
 
     Returns:
-        dict with keys:
-            'ph_otimo', 'naoh_otimo_mmol', 'recuperacao_otima_pct',
-            'df_curva' (full sweep DataFrame), 'alvo'
+        dict: viavel, ph, naoh_mmol, remocao_pct, perda_pct, motivo, alvo, df_curva
     """
-    alvo_base = nome_limpo(alvo) if '(' in alvo else alvo
-    ph_ini = parametros_base.get('pH', 2.0)
-    ph_max = min(ph_ini + 8.0, 12.0)
-    ph_grid = np.linspace(ph_ini, ph_max, n_pontos)
-    col_rec = f'Recuperação {alvo_base} (%)'
+    comum = dict(database=database, ph_teto=ph_teto, tempo_max_s=tempo_max_s)
+    r = motor_titulacao_universal(parametros_base, quimica_base, titulante, minerais, alvo,
+                                  perda_max=perda_max_pct / 100, **comum)
+    curva = _curva(r)
+    rem = curva['Remoção impurezas (%)']
+    curva['Pareto'] = rem > rem.cummax().shift(fill_value=-1.0) + 1e-9
+    ok = curva[curva['Perda alvo (%)'] <= perda_max_pct + 1e-9]
+    if r.motivo == 'alvo_saturado':
+        ok = ok.iloc[:0]        # a alimentação já perde alvo antes de qualquer base
+    saida = {'alvo': nome_limpo(alvo), 'motivo': r.motivo, 'df_curva': curva}
+    if ok.empty:
+        return {**saida, 'viavel': False, 'ph': None, 'naoh_mmol': None,
+                'remocao_pct': None, 'perda_pct': None}
+    bons = ok[ok['Remoção impurezas (%)'] >= ok['Remoção impurezas (%)'].max() - TOLERANCIA_PP]
+    m = bons.loc[bons['NaOH (mmol)'].idxmin()]
+    return {**saida, 'viavel': True, 'ph': float(m['pH']), 'naoh_mmol': float(m['NaOH (mmol)']),
+            'remocao_pct': float(m['Remoção impurezas (%)']),
+            'perda_pct': float(m['Perda alvo (%)'])}
 
-    pontos = []
-    for i, ph in enumerate(ph_grid):
-        params_mod = parametros_base.copy()
-        params_mod['pH'] = float(ph)
-        try:
-            df_mod = motor_titulacao_universal(
-                params_mod, quimica_base, titulante, minerais, alvo, database=database,
-            )
-            ultima = df_mod.iloc[-1]
-            rec = calcular_recuperacao(quimica_base, ultima)
-            rec_alvo = rec.get(alvo_base, 0.0)
-            naoh = ultima['Reagente_Adicionado_mmol']
-            pontos.append({
-                'pH_inicial': round(float(ph), 3),
-                'NaOH (mmol)': round(float(naoh), 2),
-                col_rec: round(float(rec_alvo), 2),
+
+def _ate_ph(params, quimica, titulante, minerais, alvo, ph_corte, database, tempo_max_s):
+    """Dose up to a fixed cutoff pH with the Smart Stop off (loss is an output)."""
+    r = motor_titulacao_universal(
+        params, quimica, titulante, minerais, alvo, database=database,
+        perda_max=1.0, ph_teto=ph_corte, tempo_max_s=tempo_max_s)
+    return (remocao_impurezas(r.entrada, r.saida, alvo),
+            perda_alvo(r.entrada, r.saida, alvo), r.naoh_mmol, r.motivo)
+
+
+def rodar_analise_sensibilidade(parametros_base, quimica_base, titulante, minerais, alvo,
+                                ph_corte: float, database: str = DB_PHREEQC,
+                                variacoes=(-0.20, -0.10, 0.10, 0.20), callback=None,
+                                tempo_max_s: float = TEMPO_MAX_PADRAO_S):
+    """Vary cutoff pH, temperature and each concentration, one at a time.
+
+    The cutoff pH stays fixed while the feed changes, as with a plant controller.
+
+    Returns:
+        (base dict, DataFrame with impurity removal, loss, NaOH and their changes)
+    """
+    temp = parametros_base.get('temperature', 25.0)
+    rem0, per0, na0, _ = _ate_ph(parametros_base, quimica_base, titulante, minerais,
+                                 alvo, ph_corte, database, tempo_max_s)
+    casos = [('pH de corte', None, ph_corte), ('Temperatura (°C)', None, temp)]
+    casos += [(f'[{nome_limpo(k)}]₀', k, v) for k, v in quimica_base.items()]
+
+    linhas, total = [], len(casos) * len(variacoes)
+    for nome, chave, valor in casos:
+        for frac in variacoes:
+            novo = valor * (1 + frac)
+            p, q, corte = dict(parametros_base), dict(quimica_base), ph_corte
+            if nome == 'pH de corte':
+                novo = corte = min(13.0, novo)
+            elif chave is None:
+                novo = p['temperature'] = max(0.0, min(100.0, novo))
+            else:
+                q[chave] = novo
+            rem, per, na, motivo = _ate_ph(p, q, titulante, minerais, alvo, corte,
+                                           database, tempo_max_s)
+            linhas.append({
+                'Variável': nome, 'Variação (%)': round(frac * 100), 'Valor': novo,
+                'Remoção impurezas (%)': rem, 'Perda alvo (%)': per, 'NaOH (mmol)': na,
+                'ΔRemoção (pp)': rem - rem0, 'ΔPerda (pp)': per - per0,
+                'Parada': motivo,
             })
-        except Exception:
-            pass
-        if callback:
-            callback((i + 1) / n_pontos)
-
-    if not pontos:
-        return {
-            'ph_otimo': None, 'naoh_otimo_mmol': None,
-            'recuperacao_otima_pct': None, 'df_curva': pd.DataFrame(), 'alvo': alvo_base,
-        }
-
-    df_curva = pd.DataFrame(pontos)
-    df_ok = df_curva[df_curva[col_rec] >= constraint_pct]
-
-    if df_ok.empty:
-        # No point meets constraint — return the highest-recovery point
-        melhor = df_curva.loc[df_curva[col_rec].idxmax()]
-    else:
-        # Among feasible points, minimize NaOH
-        melhor = df_ok.loc[df_ok['NaOH (mmol)'].idxmin()]
-
-    return {
-        'ph_otimo': melhor['pH_inicial'],
-        'naoh_otimo_mmol': melhor['NaOH (mmol)'],
-        'recuperacao_otima_pct': melhor[col_rec],
-        'df_curva': df_curva,
-        'alvo': alvo_base,
-    }
+            if callback:
+                callback(len(linhas) / total)
+    return ({'ph_corte': ph_corte, 'remocao_pct': rem0, 'perda_pct': per0, 'naoh_mmol': na0},
+            pd.DataFrame(linhas))

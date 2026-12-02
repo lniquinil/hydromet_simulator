@@ -1,33 +1,46 @@
 """
-engine.py — Motor termodinâmico do Hydromet Simulator.
+engine.py - Thermodynamic core of the Hydromet Simulator.
 
-Centraliza toda a lógica de simulação (titulação, cascata, balanço de massa)
-usando PHREEQC via phreeqpython. Módulo consumido por app.py (Streamlit) e
-simulacao_base.py (CLI).
+Titration with Smart Stop, cascade circuit and mass balance on top of PHREEQC.
+Has no Streamlit dependency. Amounts are mmol per kg of feed water.
 
-Bancos de dados suportados:
-  - 'phreeqc.dat' (padrão USGS): todos os metais via fases customizadas + REE
-  - 'llnl.dat' (Lawrence Livermore): cobertura nativa de REE, menor necessidade
-    de fases customizadas.
+Conventions:
+  - Protected metal: recovery = fraction that REMAINS dissolved.
+  - Impurity: removal = fraction that PRECIPITATED.
+  - Solids leave the system at every step (filter press), so they cannot redissolve.
 """
 
 import os
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
 import pandas as pd
 from phreeqpython import PhreeqPython
 
-# Diretório base do projeto (onde engine.py reside)
-_PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-_DB_DIR = os.path.join(_PROJECT_DIR, 'database')
+_DB_DIR = Path(os.path.dirname(os.path.abspath(__file__))) / 'database'
+
+# Muda sempre que um resultado numérico puder mudar (invalida pré-cálculos).
+ENGINE_VERSION = '0.5.0'
+
+PERDA_MAX_PADRAO = 0.01   # Smart Stop: para quando o alvo cai abaixo de 99% do inicial
+PH_TETO_PADRAO = 12.0
+LIMITE_REAGENTE_PADRAO = 5000.0
+TEMPO_MAX_PADRAO_S = 60.0
+
+# Motivos de parada
+PARADA_SMART_STOP = 'smart_stop'
+PARADA_SATURADO = 'alvo_saturado'
+PARADA_PH = 'ph_teto'
+PARADA_LIMITE = 'limite_reagente'
+PARADA_TEMPO = 'tempo'
 
 # =====================================================================
-# FASES CUSTOMIZADAS — por banco de dados
+# CUSTOM PHASES
+# Os log_k abaixo vêm da versão original do projeto e NÃO foram conferidos
+# nas fontes (ver docs/VALIDATION.md).
 # =====================================================================
-
-# phreeqc.dat: injeta Brucite, Cu(OH)2 e todos os hidróxidos de REE
-# (nenhum desses existe no banco padrão)
-# phreeqc.dat não contém espécies mestras para REE — precisamos definir
-# SOLUTION_MASTER_SPECIES, SOLUTION_SPECIES e PHASES para cada elemento.
-# Pesos atômicos (IUPAC 2021), log_k de hidrólise: Wood (1990) / Sholkovitz (1992)
 _CUSTOM_PHASES_PHREEQC = """
 SOLUTION_MASTER_SPECIES
 # Element  Species    Alk    gfw       Element_gfw
@@ -103,20 +116,26 @@ Y(OH)3
 END
 """
 
-# llnl.dat: já contém Brucite e hidróxidos de REE nativamente.
-# Injetamos apenas Cu(OH)2, que não está presente.
+# llnl.dat não tem Cu(OH)2 nem Y(OH)3.
 _CUSTOM_PHASES_LLNL = """
 PHASES
 Cu(OH)2
     Cu(OH)2 = Cu+2 + 2OH-
     log_k -19.32
+Y(OH)3
+    Y(OH)3 = Y+3 + 3OH-
+    log_k -23.2
 END
 """
 
-# =====================================================================
-# SINGLETON — uma instância por banco de dados
-# =====================================================================
-_pp_instances: dict = {}  # {database_name: PhreeqPython instance}
+# Passos menores no solver: com o padrão, o llnl.dat não converge com Fe alto.
+_KNOBS = """
+KNOBS
+    -iterations 1000
+    -step_size 10
+    -pe_step_size 5
+END
+"""
 
 DB_PHREEQC = 'phreeqc.dat'
 DB_LLNL = 'llnl.dat'
@@ -125,34 +144,37 @@ DB_LABELS = {
     DB_LLNL: 'LLNL (Lawrence Livermore)',
 }
 
+_pp_instances: dict = {}
+# O PHREEQC não é seguro para uso simultâneo e a instância é compartilhada.
+_LOCK = threading.RLock()
+
+
+class MissingPhaseError(ValueError):
+    """A mineral required by an active species is absent from the database."""
+
 
 def get_phreeqc(database: str = DB_PHREEQC) -> PhreeqPython:
-    """Retorna (e cria se necessário) a instância do PhreeqPython para o banco.
+    """Return the shared PHREEQC instance, always naming the database explicitly.
 
-    Cada banco de dados tem sua própria instância singleton. A troca de banco
-    em runtime é suportada — a nova instância é criada sob demanda.
-
-    Args:
-        database: 'phreeqc.dat' (padrão USGS) ou 'llnl.dat' (LLNL).
-
-    Returns:
-        Instância PhreeqPython pronta para uso.
+    PhreeqPython() without arguments silently loads vitens.dat.
     """
-    global _pp_instances
-    if database not in _pp_instances:
-        if database == DB_LLNL:
-            llnl_path = os.path.join(_DB_DIR, 'llnl.dat')
-            pp = PhreeqPython(database=llnl_path)
-            pp.ip.run_string(_CUSTOM_PHASES_LLNL)
-        else:
-            pp = PhreeqPython()  # phreeqc.dat padrão
-            pp.ip.run_string(_CUSTOM_PHASES_PHREEQC)
-        _pp_instances[database] = pp
-    return _pp_instances[database]
+    if database not in DB_LABELS:
+        raise ValueError(f'Unsupported database: {database!r}')
+    with _LOCK:
+        if database not in _pp_instances:
+            if database == DB_LLNL:
+                pp = PhreeqPython(database=DB_LLNL, database_directory=_DB_DIR)
+                pp.ip.run_string(_CUSTOM_PHASES_LLNL)
+            else:
+                pp = PhreeqPython(database=DB_PHREEQC)
+                pp.ip.run_string(_CUSTOM_PHASES_PHREEQC)
+            pp.ip.run_string(_KNOBS)
+            _pp_instances[database] = pp
+        return _pp_instances[database]
 
 
 # =====================================================================
-# REGISTRO DE METAIS — fonte única de verdade para espécies configuráveis
+# SPECIES REGISTRY - single source of truth
 # =====================================================================
 METAL_REGISTRY = {
     # ---- Metais base (já existiam na v0.1) ----
@@ -161,7 +183,7 @@ METAL_REGISTRY = {
         'label_en': 'Ferric Iron (Fe³⁺)',
         'label_curto': 'Fe',
         'mineral': 'Fe(OH)3(a)',
-        'mineral_llnl': 'Fe(OH)3(a)',   # mesmo nome no llnl.dat
+        'mineral_llnl': 'Fe(OH)3',
         'color': '#E53E3E',
         'default_mmol': 10.0,
         'ativo_padrao': True,
@@ -172,7 +194,7 @@ METAL_REGISTRY = {
         'label_en': 'Aluminium (Al³⁺)',
         'label_curto': 'Al',
         'mineral': 'Al(OH)3(a)',
-        'mineral_llnl': 'Al(OH)3(a)',
+        'mineral_llnl': 'Gibbsite',     # llnl.dat não tem Al(OH)3 amorfo
         'color': '#ED8936',
         'default_mmol': 5.0,
         'ativo_padrao': True,
@@ -205,8 +227,8 @@ METAL_REGISTRY = {
         'label_pt': 'Manganês (Mn²⁺)',
         'label_en': 'Manganese (Mn²⁺)',
         'label_curto': 'Mn',
-        'mineral': 'Manganite',         # MnOOH — presente no phreeqc.dat
-        'mineral_llnl': 'Manganite',
+        'mineral': 'Pyrochroite',       # Mn(OH)2: MnOOH exige um oxidante
+        'mineral_llnl': 'Mn(OH)2(am)',
         'color': '#9F7AEA',
         'default_mmol': 2.0,
         'ativo_padrao': False,
@@ -217,7 +239,7 @@ METAL_REGISTRY = {
         'label_en': 'Zinc (Zn²⁺)',
         'label_curto': 'Zn',
         'mineral': 'Zn(OH)2(e)',        # Presente no phreeqc.dat
-        'mineral_llnl': 'Zn(OH)2(e)',
+        'mineral_llnl': 'Zn(OH)2(epsilon)',
         'color': '#38B2AC',
         'default_mmol': 2.0,
         'ativo_padrao': False,
@@ -317,7 +339,7 @@ METAL_REGISTRY = {
         'label_en': 'Yttrium (Y³⁺)',
         'label_curto': 'Y',
         'mineral': 'Y(OH)3',
-        'mineral_llnl': 'Y(OH)3',
+        'mineral_llnl': 'Y(OH)3',       # Fase customizada: não existe no llnl.dat
         'color': '#FBD38D',
         'default_mmol': 0.2,
         'ativo_padrao': False,
@@ -326,207 +348,249 @@ METAL_REGISTRY = {
 }
 
 
-def obter_minerais(metais_ativos, database: str = DB_PHREEQC):
-    """Deriva a lista de minerais esperados a partir dos metais selecionados.
-
-    Usa 'mineral_llnl' quando o banco llnl.dat está ativo, pois alguns
-    nomes de fases diferem entre os bancos.
-
-    Args:
-        metais_ativos: lista de chaves do METAL_REGISTRY (ex: ['Fe(3)', 'Al'])
-        database: banco de dados ativo ('phreeqc.dat' ou 'llnl.dat')
-
-    Returns:
-        Lista de nomes de fases minerais para desaturação.
-    """
-    campo_mineral = 'mineral_llnl' if database == DB_LLNL else 'mineral'
-    minerais = []
-    for chave in metais_ativos:
-        info = METAL_REGISTRY.get(chave)
-        if info:
-            fase = info.get(campo_mineral) or info.get('mineral')
-            if fase is not None:
-                minerais.append(fase)
-    return minerais
-
-
-def obter_cores(metais_ativos):
-    """Retorna dicionário {label_curto: cor} para os metais ativos."""
-    cores = {}
-    for chave in metais_ativos:
-        info = METAL_REGISTRY.get(chave)
-        if info:
-            cores[info['label_curto']] = info['color']
-    return cores
-
-
-def nome_limpo(chave_ion):
-    """Extrai o nome base do íon: 'Fe(3)' -> 'Fe', 'Mn(2)' -> 'Mn'."""
+def nome_limpo(chave_ion: str) -> str:
+    """Strip the oxidation state: 'Fe(3)' -> 'Fe'."""
     return chave_ion.split('(')[0]
 
 
-# =====================================================================
-# MOTOR DE TITULAÇÃO — simula adição incremental de base
-# =====================================================================
-def motor_titulacao_universal(parametros_agua, ions_dissolvidos, titulante,
-                              minerais_esperados, produto_alvo,
-                              incremento=0.5, limite_reagente=5000,
-                              database: str = DB_PHREEQC):
-    """Titula a solução com base incremental até o Smart Stop ser acionado.
+def obter_minerais(metais_ativos, database: str = DB_PHREEQC) -> list:
+    """Return the mineral phases of the active species in the given database."""
+    campo = 'mineral_llnl' if database == DB_LLNL else 'mineral'
+    fases = (METAL_REGISTRY[c][campo] for c in metais_ativos if c in METAL_REGISTRY)
+    return [f for f in fases if f]
 
-    O Smart Stop para a adição de base quando a concentração do produto_alvo
-    cai mais de 1% em relação ao valor inicial (início de co-precipitação).
 
-    Args:
-        parametros_agua: dict com 'pH' e 'temperature'
-        ions_dissolvidos: dict {chave_PHREEQC: concentração_mmol}
-        titulante: str, nome do reagente (ex: 'NaOH')
-        minerais_esperados: list de fases minerais para desaturar
-        produto_alvo: str, chave base do metal a preservar (ex: 'Al')
-        incremento: float, mmol de base adicionados por passo
-        limite_reagente: float, limite máximo de base (safety)
-
-    Returns:
-        pd.DataFrame com colunas: Reagente_Adicionado_mmol, pH, <Ion>_Dissolvido...
-    """
-    pp = get_phreeqc(database)
-
-    solucao = parametros_agua.copy()
-    solucao.update(ions_dissolvidos)
-    agua = pp.add_solution(solucao)
-
-    resultados = []
-    base_adicionada = 0.0
-    concentracao_inicial_alvo = agua.total(produto_alvo)
-
-    while True:
-        # Registra estado atual
-        estado_atual = {
-            'Reagente_Adicionado_mmol': base_adicionada,
-            'pH': agua.pH,
-        }
-        for ion in ions_dissolvidos.keys():
-            nc = nome_limpo(ion)
-            estado_atual[f'{nc}_Dissolvido'] = agua.total(nc)
-
-        resultados.append(estado_atual)
-
-        # Adiciona incremento de base
-        agua.add(titulante, incremento)
-        base_adicionada += incremento
-
-        # Força precipitação de fases supersaturadas (simula filtro-prensa)
-        for mineral in minerais_esperados:
+def fases_ausentes(minerais, database: str = DB_PHREEQC) -> list:
+    """Return the phases PHREEQC cannot find in the database."""
+    ausentes = []
+    with _LOCK:
+        pp = get_phreeqc(database)
+        for fase in minerais:
+            sol = pp.add_solution({'pH': 7})
             try:
-                agua.desaturate(mineral)
-            except Exception:
-                # Mineral não disponível no banco de dados — ignora silenciosamente
-                pass
+                sol.desaturate(fase)
+            except Exception as erro:
+                if 'Phase not found' not in str(erro):
+                    raise
+                ausentes.append(fase)
+            finally:
+                sol.forget()
+    return ausentes
 
-        # SMART STOP — para antes de co-precipitar o produto alvo
-        concentracao_atual_alvo = agua.total(produto_alvo)
-        if concentracao_atual_alvo < (concentracao_inicial_alvo * 0.99):
-            break
 
-        if base_adicionada > limite_reagente:
-            break
+def ler_dissolvido(solucao, ions) -> dict:
+    """Read total dissolved amounts (mmol), including every complex.
 
-    return pd.DataFrame(resultados)
+    total_element() is required: total() skips part of the complexes, such as
+    HSO4- and Fe-OH species.
+    """
+    return {nome_limpo(i): solucao.total_element(nome_limpo(i)) for i in ions}
 
 
 # =====================================================================
-# CIRCUITO EM CASCATA — múltiplos tanques em série
+# TITRATION
 # =====================================================================
+@dataclass
+class Titulacao:
+    """Result of one tank.
+
+    df holds one row per step. When the Smart Stop fires, the triggering step is
+    the last row (Smart_Stop=True); the operating point is the row before it.
+    """
+    alvo: str
+    df: pd.DataFrame
+    motivo: str
+    entrada: dict
+
+    @property
+    def operacao(self) -> pd.Series:
+        """Last state at which the protected metal is still within the loss limit."""
+        return self.df[~self.df['Smart_Stop']].iloc[-1]
+
+    @property
+    def naoh_mmol(self) -> float:
+        return float(self.operacao['Reagente_Adicionado_mmol'])
+
+    @property
+    def ph(self) -> float:
+        return float(self.operacao['pH'])
+
+    @property
+    def saida(self) -> dict:
+        return {i: float(self.operacao[f'{i}_Dissolvido']) for i in self.entrada}
+
+
+def _titular(agua, ions, titulante, minerais, alvo, incremento, perda_max,
+             ph_teto, limite_reagente, tempo_max_s, refino):
+    """Titrate `agua`. Returns (Titulacao, solution at the operating point)."""
+    inicio = time.monotonic()
+    alvo = nome_limpo(alvo)
+    entrada = ler_dissolvido(agua, ions)
+    if alvo not in entrada:
+        raise ValueError(f'Protected species {alvo!r} is not in the feed.')
+    minimo = entrada[alvo] * (1.0 - perda_max)
+
+    def linha(sol, base, disparo=False):
+        return {'Reagente_Adicionado_mmol': base, 'pH': sol.pH, 'Smart_Stop': disparo,
+                **{f'{k}_Dissolvido': v for k, v in ler_dissolvido(sol, ions).items()}}
+
+    def equilibrar(sol):
+        if minerais:
+            n = len(minerais)
+            sol.equalize(list(minerais), [0] * n, [0] * n, [None] * n)
+
+    # Passo 0: equilíbrio da alimentação, ainda sem base.
+    atual = agua
+    prox = atual.copy()
+    equilibrar(prox)
+    if prox.total_element(alvo) < minimo:
+        linhas = [linha(atual, 0.0), linha(prox, 0.0, True)]
+        prox.forget()
+        return Titulacao(alvo, pd.DataFrame(linhas), PARADA_SATURADO, entrada), atual
+    atual.forget()
+    atual = prox
+    linhas = [linha(atual, 0.0)]
+
+    base, passo = 0.0, incremento
+    passo_min = incremento / 25 if refino else incremento
+    while True:
+        if atual.pH >= ph_teto:
+            motivo = PARADA_PH
+            break
+        if base + passo > limite_reagente:
+            motivo = PARADA_LIMITE
+            break
+        if time.monotonic() - inicio >= tempo_max_s:
+            motivo = PARADA_TEMPO
+            break
+        prox = atual.copy()
+        prox.add(titulante, passo)
+        equilibrar(prox)
+
+        # SMART STOP - o alvo caiu abaixo do limite
+        disparou = prox.total_element(alvo) < minimo
+        passou_ph = prox.pH > ph_teto
+        if (disparou or passou_ph) and passo > passo_min * 1.0001:
+            prox.forget()           # refaz com passo menor
+            passo /= 5
+            continue
+        if disparou:
+            linhas.append(linha(prox, base + passo, True))
+            prox.forget()
+            motivo = PARADA_SMART_STOP
+            break
+        if passou_ph:
+            prox.forget()
+            motivo = PARADA_PH
+            break
+        base += passo
+        atual.forget()
+        atual = prox
+        linhas.append(linha(atual, base))
+
+    return Titulacao(alvo, pd.DataFrame(linhas), motivo, entrada), atual
+
+
 def rodar_circuito_cascata(parametros_fisicos, quimica_inicial, titulante,
                            minerais_esperados, lista_alvos,
-                           database: str = DB_PHREEQC):
-    """Simula tanques em série com filtro-prensa entre estágios.
+                           database: str = DB_PHREEQC, incremento=0.5,
+                           limite_reagente=LIMITE_REAGENTE_PADRAO,
+                           perda_max=PERDA_MAX_PADRAO, ph_teto=PH_TETO_PADRAO,
+                           tempo_max_s=TEMPO_MAX_PADRAO_S, refino=True) -> list:
+    """Run tanks in series. The filtrate of each tank feeds the next.
 
-    O transbordo (fração dissolvida) de um tanque alimenta o próximo.
-
-    Args:
-        parametros_fisicos: dict com 'pH' e 'temperature'
-        quimica_inicial: dict {chave_PHREEQC: concentração_mmol}
-        titulante: str, nome do reagente
-        minerais_esperados: list de fases minerais
-        lista_alvos: list de str — metal a preservar em cada estágio
-
-    Returns:
-        Lista de tuplas (nome_alvo, pd.DataFrame) — uma por tanque.
-    """
-    resultados_tanques = []
-    agua_atual = quimica_inicial.copy()
-    ph_atual = parametros_fisicos['pH']
-
-    for alvo in lista_alvos:
-        fisico_atual = {
-            'pH': ph_atual,
-            'temperature': parametros_fisicos.get('temperature', 25.0),
-        }
-
-        df_tanque = motor_titulacao_universal(
-            fisico_atual, agua_atual, titulante, minerais_esperados, alvo,
-            database=database,
-        )
-        resultados_tanques.append((alvo, df_tanque))
-
-        # --- Simulação do filtro-prensa ---
-        ultima_linha = df_tanque.iloc[-1]
-        ph_atual = ultima_linha['pH']
-
-        nova_quimica = {}
-        for ion in agua_atual.keys():
-            coluna = f"{nome_limpo(ion)}_Dissolvido"
-            if coluna in ultima_linha:
-                nova_quimica[ion] = ultima_linha[coluna]
-        agua_atual = nova_quimica
-
-    return resultados_tanques
-
-
-# =====================================================================
-# BALANÇO DE MASSA — resumo input vs output por estágio
-# =====================================================================
-def calcular_balanco_massa(quimica_inicial, resultados_tanques):
-    """Calcula balanço de massa: entrada, saída dissolvida e precipitado por estágio.
+    The PHREEQC solution itself is carried forward, so sodium, charge and every
+    element are conserved between tanks.
 
     Args:
-        quimica_inicial: dict original {chave_PHREEQC: mmol}
-        resultados_tanques: lista de tuplas (alvo, df) retornada pela cascata
+        perda_max: loss of the protected metal that fires the Smart Stop (0.01 = 1%).
+        ph_teto: pH at which dosing stops.
+        tempo_max_s: time limit of each tank.
+        refino: shrink the step near the stopping point.
 
     Returns:
-        pd.DataFrame com colunas: Estágio, Íon, Entrada_mmol, Saída_mmol, Precipitado_mmol, Remoção_%
+        list of Titulacao, one per tank.
     """
-    linhas = []
-    entrada_atual = {nome_limpo(k): v for k, v in quimica_inicial.items()}
-
-    for i, (alvo, df) in enumerate(resultados_tanques, start=1):
-        ultima = df.iloc[-1]
-
-        for ion_base, entrada_mmol in entrada_atual.items():
-            col_dissolvido = f'{ion_base}_Dissolvido'
-            if col_dissolvido in ultima:
-                saida_mmol = ultima[col_dissolvido]
-            else:
-                saida_mmol = entrada_mmol  # sem dados → assume passagem total
-
-            precipitado = max(0.0, entrada_mmol - saida_mmol)
-            remocao_pct = (precipitado / entrada_mmol * 100) if entrada_mmol > 0 else 0.0
-
-            linhas.append({
-                'Estágio': f'Tanque {i} (salvar {alvo})',
-                'Íon': ion_base,
-                'Entrada (mmol)': round(entrada_mmol, 4),
-                'Saída (mmol)': round(saida_mmol, 4),
-                'Precipitado (mmol)': round(precipitado, 4),
-                'Remoção (%)': round(remocao_pct, 2),
+    with _LOCK:
+        pp = get_phreeqc(database)
+        ausentes = fases_ausentes(minerais_esperados, database)
+        if ausentes:
+            raise MissingPhaseError(
+                f"Phases not found in {database}: {', '.join(ausentes)}")
+        tanques = []
+        try:
+            agua = pp.add_solution({
+                'pH': parametros_fisicos['pH'],
+                'temp': parametros_fisicos.get('temperature', 25.0),
+                **quimica_inicial,
             })
+            for alvo in lista_alvos:
+                r, agua = _titular(
+                    agua, list(quimica_inicial), titulante, minerais_esperados, alvo,
+                    incremento, perda_max, ph_teto, limite_reagente, tempo_max_s, refino)
+                tanques.append(r)
+        finally:
+            numeros = list(pp.ip.get_solution_list())
+            if numeros:             # nada fica preso na memória
+                pp.remove_solutions(numeros)
+        return tanques
 
-        # Atualiza entrada para o próximo estágio
-        entrada_atual = {}
-        for ion_base in [nome_limpo(k) for k in quimica_inicial.keys()]:
-            col_dissolvido = f'{ion_base}_Dissolvido'
-            if col_dissolvido in ultima:
-                entrada_atual[ion_base] = ultima[col_dissolvido]
 
+def motor_titulacao_universal(parametros_agua, ions_dissolvidos, titulante,
+                              minerais_esperados, produto_alvo, **opcoes) -> Titulacao:
+    """Titrate a single tank. Options are those of rodar_circuito_cascata."""
+    return rodar_circuito_cascata(parametros_agua, ions_dissolvidos, titulante,
+                                  minerais_esperados, [produto_alvo], **opcoes)[0]
+
+
+# =====================================================================
+# MASS BALANCE
+# =====================================================================
+def calcular_balanco_massa(tanques: list) -> pd.DataFrame:
+    """Per-stage balance. Negative precipitation is NOT hidden: it signals an error."""
+    linhas = []
+    for i, r in enumerate(tanques, start=1):
+        saida = r.saida
+        for ion, ent in r.entrada.items():
+            rem = (ent - saida[ion]) / ent * 100 if ent > 0 else 0.0
+            linhas.append({
+                'Estágio': f'T{i} ({r.alvo})', 'Íon': ion,
+                'Papel': 'protegido' if ion == r.alvo else 'impureza' if ion != 'S' else 'ânion',
+                'Entrada (mmol)': ent, 'Saída (mmol)': saida[ion],
+                'Precipitado (mmol)': ent - saida[ion],
+                'Remoção (%)': rem, 'Recuperação (%)': 100 - rem,
+            })
     return pd.DataFrame(linhas)
+
+
+def calcular_balanco_global(tanques: list) -> pd.DataFrame:
+    """Feed of the first tank versus filtrate of the last one."""
+    linhas = []
+    for ion, ent in tanques[0].entrada.items():
+        sai = tanques[-1].saida[ion]
+        prec = sum(r.entrada[ion] - r.saida[ion] for r in tanques)
+        rem = (ent - sai) / ent * 100 if ent > 0 else 0.0
+        linhas.append({
+            'Íon': ion, 'Entrada (mmol)': ent, 'Saída (mmol)': sai,
+            'Precipitado (mmol)': prec, 'Erro de fechamento (mmol)': ent - sai - prec,
+            'Remoção (%)': rem, 'Recuperação (%)': 100 - rem,
+        })
+    return pd.DataFrame(linhas)
+
+
+# =====================================================================
+# SHARED METRICS
+# =====================================================================
+def remocao_impurezas(entrada: dict, saida: dict, alvo: str) -> float:
+    """Molar removal (%) of all cations except the protected one."""
+    imp = [i for i in entrada if i not in (nome_limpo(alvo), 'S')]
+    total = sum(entrada[i] for i in imp)
+    if total <= 0:
+        return 0.0
+    return 100 * (total - sum(saida[i] for i in imp)) / total
+
+
+def perda_alvo(entrada: dict, saida: dict, alvo: str) -> float:
+    """Loss (%) of the protected metal."""
+    a = nome_limpo(alvo)
+    return 100 * (entrada[a] - saida[a]) / entrada[a]

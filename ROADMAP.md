@@ -1,22 +1,23 @@
 # Development Roadmap
 
-## Current State (v0.3)
+## Current State (v0.5, validation and ML pending)
 - [x] PHREEQC thermodynamic engine integrated
 - [x] Single-tank titration with Smart Stop
 - [x] Cascade circuit (multi-tank in series)
 - [x] Press-filter simulation between stages
 - [x] Streamlit web interface with sidebar inputs
-- [x] Real-time dissolved concentration plots
+- [x] Dissolved concentration plots
 
 ---
 
 ## v0.2 — Expanded Chemistry ✅
-- [x] Add configurable metal species: Mn²⁺, Zn²⁺, Cu²⁺, Ni²⁺
+- [x] Add configurable metal species: Mn²⁺, Zn²⁺, Cu²⁺
 - [x] Add Mg²⁺ to web interface (was CLI-only)
 - [x] Allow user to define custom cascade stage order
 - [x] Add rare earth elements (REE): La, Ce, Pr, Nd, Sm, Y
 - [x] Toggle between phreeqc.dat (USGS) and llnl.dat (LLNL) thermodynamic databases
-- [ ] Validate against published experimental data (literature benchmarking)
+- [ ] Add Ni²⁺ (not in phreeqc.dat)
+- [ ] (partial: Al only, see docs/VALIDATION.md) Validate against published experimental data (literature benchmarking)
 
 ## v0.3 — Data & Export ✅
 - [x] Export simulation results to CSV
@@ -26,14 +27,19 @@
 
 ## v0.3.1 — Quick Wins ✅
 - [x] Mass balance table added to single-stage mode (was cascade-only)
-- [x] Composition presets: AMD Brine, Laterite Leach, Lithium Brine
+- [x] Composition presets: acid mine drainage, laterite leach, Mg/Ca brine
 
 ## v0.4 — Process Optimization
-- [ ] Minimize NaOH consumption given purity constraint
-- [ ] Sensitivity analysis: pH tolerance vs. product recovery
-- [ ] Pareto front: reagent cost vs. metal recovery efficiency
+- [x] Maximize impurity removal with minimum NaOH, for a maximum loss of the protected metal
+- [x] Sensitivity analysis: cutoff pH, temperature and concentrations
+- [x] NaOH vs. impurity removal curve (non-dominated points flagged in the CSV)
 
-## v0.5 — ML / Data-Driven Layer
+## v0.5 — Reliable core
+- [x] Correct database, minerals and dissolved totals
+- [x] Automated tests
+- [x] Precomputed presets and caching
+
+## v0.6 — ML / Data-Driven Layer (after validation)
 - [ ] Train surrogate model on simulation outputs
 - [ ] Predict optimal pH setpoint given inlet composition
 - [ ] Compare thermodynamic model vs. ML predictions
@@ -41,7 +47,7 @@
 
 ## v1.0 — Deployment
 - [ ] Deploy to Streamlit Cloud (public URL)
-- [ ] Add example presets (AMD brine, lithium brine, laterite leach)
+- [x] Add example presets (done in v0.3.1, fixed in v0.5)
 - [ ] Write scientific documentation / methodology section
 - [ ] Publish as portfolio centerpiece
 

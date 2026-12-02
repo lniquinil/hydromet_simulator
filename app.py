@@ -1,30 +1,25 @@
-import streamlit as st
-import pandas as pd
-import matplotlib.pyplot as plt
-import matplotlib.ticker as mticker
+"""app.py - Streamlit interface. All computation lives in the other modules."""
 
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import streamlit as st
+
+import plots
+import precompute
+from economics import calcular_custo_operacional, sensibilidade_preco
 from engine import (
-    get_phreeqc, METAL_REGISTRY, obter_minerais, obter_cores,
-    nome_limpo, motor_titulacao_universal, rodar_circuito_cascata,
-    calcular_balanco_massa, DB_PHREEQC, DB_LLNL, DB_LABELS,
+    DB_LABELS, ENGINE_VERSION, METAL_REGISTRY, PARADA_LIMITE, PARADA_SMART_STOP, PARADA_TEMPO,
+    PH_TETO_PADRAO, calcular_balanco_global, calcular_balanco_massa, nome_limpo,
+    obter_minerais, rodar_circuito_cascata,
 )
 from export import exportar_csv, exportar_excel, exportar_grafico
 from locales import STRINGS
-from sensitivity import rodar_analise_sensibilidade, otimizar_naoh
-from economics import calcular_custo_operacional
+from presets import COMPOSITION_PRESETS
+from sensitivity import otimizar_naoh, rodar_analise_sensibilidade
 
-# ==========================================
-# PAGE CONFIG
-# ==========================================
-st.set_page_config(
-    page_title="Hydromet Simulator",
-    page_icon="⚗️",
-    layout="wide",
-)
+st.set_page_config(page_title='Hydromet Simulator', page_icon='⚗️', layout='wide')
 
-# ==========================================
-# CUSTOM CSS — Professional styling
-# ==========================================
 st.markdown("""
 <style>
     /* ── Import professional font ── */
@@ -162,796 +157,272 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# LANGUAGE SELECTOR (top of sidebar)
+# SIDEBAR
 # ==========================================
-lang_code = st.sidebar.selectbox(
-    "🌐 Language / Idioma",
-    options=['en', 'pt'],
-    format_func=lambda x: 'English' if x == 'en' else 'Português (BR)',
-    key="lang",
-)
-t = STRINGS[lang_code]
-
-st.sidebar.markdown("---")
-
-# ==========================================
-# COMPOSITION PRESETS
-# ==========================================
-
-# Cada preset: {chave_METAL_REGISTRY: mmol, ...} + '_pH': float + '_temp': float
-COMPOSITION_PRESETS = {
-    'amd': {
-        '_pH': 2.0,
-        '_temp': 25.0,
-        'Fe(3)': 15.0,
-        'Al':    8.0,
-        'Mn(2)': 2.5,
-        'Zn':    1.5,
-        'S(6)':  80.0,
-    },
-    'laterite': {
-        '_pH': 1.5,
-        '_temp': 40.0,
-        'Fe(3)': 5.0,
-        'Al':    3.0,
-        'Mn(2)': 4.0,
-        'Mg':    12.0,
-        'S(6)':  60.0,
-    },
-    'lithium': {
-        '_pH': 7.0,
-        '_temp': 25.0,
-        'Mg':    30.0,
-        'Ca':    10.0,
-        'S(6)':  20.0,
-    },
-}
-
-st.sidebar.subheader(t['preset_header'])
-st.sidebar.caption(t['preset_caption'])
-
-preset_options = [
-    t['preset_none'],
-    t['preset_amd'],
-    t['preset_laterite'],
-    t['preset_lithium'],
-]
-preset_keys = [None, 'amd', 'laterite', 'lithium']
-
-preset_choice = st.sidebar.selectbox(
-    t['preset_header'],
-    options=range(len(preset_options)),
-    format_func=lambda i: preset_options[i],
-    key='preset_choice',
-    label_visibility='collapsed',
-)
-preset_key = preset_keys[preset_choice]
-
-# Descrição do preset selecionado
-if preset_key == 'amd':
-    st.sidebar.caption(f"📌 {t['preset_amd_desc']}")
-elif preset_key == 'laterite':
-    st.sidebar.caption(f"📌 {t['preset_laterite_desc']}")
-elif preset_key == 'lithium':
-    st.sidebar.caption(f"📌 {t['preset_lithium_desc']}")
-
-st.sidebar.markdown("---")
-
-db_choice = st.sidebar.radio(
-    t['db_toggle_label'],
-    options=[DB_PHREEQC, DB_LLNL],
-    format_func=lambda x: DB_LABELS[x],
-    index=0,
-    key='db_choice',
-    help=t['db_toggle_help'],
-)
-
-st.sidebar.markdown("---")
-
-# ==========================================
-# PHREEQC ENGINE (database-aware singleton)
-# ==========================================
-@st.cache_resource
-def carregar_motor(database: str):
-    return get_phreeqc(database)
-
-pp = carregar_motor(db_choice)
+lang = st.sidebar.selectbox("🌐 Language / Idioma", ['en', 'pt'], key='lang',
+                            format_func=lambda x: {'en': 'English', 'pt': 'Português (BR)'}[x])
+t = STRINGS[lang]
+sb = st.sidebar
+sb.markdown("---")
 
 
-# ==========================================
-# SCIENTIFIC CHART STYLE
-# ==========================================
-def criar_grafico(df, titulo, metais_ativos):
-    """Publication-quality dissolved concentration vs pH chart."""
-
-    fig, ax = plt.subplots(figsize=(10, 4.5))
-
-    fig.patch.set_facecolor('#FFFFFF')
-    ax.set_facecolor('#FAFBFC')
-
-    for spine in ['top', 'right']:
-        ax.spines[spine].set_visible(False)
-    for spine in ['bottom', 'left']:
-        ax.spines[spine].set_linewidth(0.6)
-        ax.spines[spine].set_color('#CBD5E0')
-
-    for chave in metais_ativos:
-        info = METAL_REGISTRY[chave]
-        coluna = f"{info['label_curto']}_Dissolvido"
-        if coluna in df.columns:
-            ax.plot(
-                df['pH'], df[coluna],
-                label=f"{info['label_curto']}",
-                color=info['color'],
-                linewidth=1.8,
-                marker='o',
-                markersize=2.2,
-                markevery=max(1, len(df) // 20),
-                zorder=3,
-            )
-
-    ax.set_title(titulo, fontsize=11, fontweight='600', pad=14, color='#1A202C',
-                 fontfamily='Inter')
-    ax.set_xlabel(t['axis_x'], fontsize=9.5, labelpad=8, color='#4A5568')
-    ax.set_ylabel(t['axis_y'], fontsize=9.5, labelpad=8, color='#4A5568')
-
-    ax.legend(
-        fontsize=8.5,
-        frameon=True,
-        fancybox=False,
-        edgecolor='#E2E8F0',
-        loc='upper right',
-        framealpha=0.95,
-    )
-
-    ax.grid(True, axis='y', linestyle='-', alpha=0.2, linewidth=0.5, color='#A0AEC0')
-    ax.grid(True, axis='x', linestyle=':', alpha=0.15, linewidth=0.4, color='#A0AEC0')
-    ax.tick_params(axis='both', labelsize=8.5, colors='#4A5568', length=3, width=0.5)
-    ax.yaxis.set_major_formatter(mticker.FormatStrFormatter('%.2f'))
-
-    fig.tight_layout()
-    return fig
-
-
-def _mostrar_sensitivity(df_sens: 'pd.DataFrame', alvo: str, t: dict):
-    """Renders the sensitivity analysis tornado chart and downloadable results table."""
-    import matplotlib.patches as mpatches
-
-    col_delta = f'ΔRec_{alvo} (pp)'
-    # Fallback: use first available ΔRec column
-    delta_cols = [c for c in df_sens.columns if c.startswith('ΔRec_')]
-    if col_delta not in df_sens.columns and delta_cols:
-        col_delta = delta_cols[0]
-
-    if col_delta not in df_sens.columns:
-        st.warning("No sensitivity data available.")
+def _aplicar_preset():
+    """Copy the whole preset (pH, temperature, species, concentrations) into the widgets."""
+    p = COMPOSITION_PRESETS.get(st.session_state['preset'])
+    if p is None:
         return
-
-    # Build tornado: max absolute impact per variable
-    df_impact = (
-        df_sens.groupby('Variável')[col_delta]
-        .apply(lambda x: x.abs().max())
-        .dropna()
-        .sort_values(ascending=True)
-    )
-
-    fig_t, ax_t = plt.subplots(figsize=(9, max(3.5, len(df_impact) * 0.55)))
-    fig_t.patch.set_facecolor('#FFFFFF')
-    ax_t.set_facecolor('#FAFBFC')
-    for spine in ['top', 'right']:
-        ax_t.spines[spine].set_visible(False)
-
-    color_pos = '#48BB78'
-    color_neg = '#F56565'
-
-    for i, var in enumerate(df_impact.index):
-        sub = df_sens[df_sens['Variável'] == var]
-        for _, row in sub.iterrows():
-            val = row.get(col_delta, float('nan'))
-            if pd.isna(val):
-                continue
-            color = color_pos if val >= 0 else color_neg
-            ax_t.barh(i, val, height=0.5, color=color, alpha=0.85)
-
-    ax_t.set_yticks(range(len(df_impact)))
-    ax_t.set_yticklabels(list(df_impact.index), fontsize=9, color='#2D3748')
-    ax_t.axvline(0, color='#4A5568', linewidth=0.9)
-    ax_t.set_xlabel(t['sens_tornado_xlabel'], fontsize=9.5, color='#4A5568')
-    ax_t.set_title(t['sens_tornado_title'].format(alvo=alvo),
-                   fontsize=11, fontweight='600', color='#1A202C', pad=12)
-    ax_t.grid(True, axis='x', alpha=0.18, linewidth=0.5)
-    ax_t.tick_params(colors='#4A5568', labelsize=8.5)
-
-    legend_elems = [
-        mpatches.Patch(facecolor=color_pos, alpha=0.85, label='+10%/+20%'),
-        mpatches.Patch(facecolor=color_neg, alpha=0.85, label='−10%/−20%'),
-    ]
-    ax_t.legend(handles=legend_elems, fontsize=8, loc='lower right')
-    fig_t.tight_layout()
-    st.pyplot(fig_t)
-    plt.close(fig_t)
-
-    # Download table
-    csv_sens = df_sens.to_csv(index=False).encode('utf-8')
-    st.download_button(t['sens_download'], data=csv_sens,
-                       file_name='sensitivity_results.csv', mime='text/csv')
+    st.session_state['ph'] = p['pH']
+    st.session_state['temp'] = p['temp']
+    for c, info in METAL_REGISTRY.items():
+        st.session_state[f'chk_{c}'] = c in p['quimica']
+        st.session_state[f'conc_{c}'] = p['quimica'].get(c, info['default_mmol'])
 
 
-def _mostrar_otimizacao(opt: dict, constraint_rec: float, t: dict):
-    """Renders the NaOH optimization curve and optimal point summary."""
-    if opt['ph_otimo'] is None:
-        st.warning("Optimization failed — no valid simulation points.")
-        return
+sb.subheader(t['preset_header'])
+sb.caption(t['preset_caption'])
+preset = sb.selectbox(t['preset_header'], ['none', *COMPOSITION_PRESETS], key='preset',
+                      format_func=lambda k: t[f'preset_{k}'], on_change=_aplicar_preset,
+                      label_visibility='collapsed')
+if preset != 'none':
+    sb.caption(f"📌 {t[f'preset_{preset}_desc']}")
 
-    alvo = opt['alvo']
-    df_curva = opt['df_curva']
-    col_rec = f'Recuperação {alvo} (%)'
+db = sb.radio(t['db_toggle_label'], list(DB_LABELS), format_func=DB_LABELS.get,
+              key='db', help=t['db_toggle_help'])
 
-    # Result message
-    if opt['recuperacao_otima_pct'] >= constraint_rec:
-        st.success(t['optim_result_ok'].format(
-            ph=opt['ph_otimo'],
-            naoh=opt['naoh_otimo_mmol'],
-            alvo=alvo,
-            rec=opt['recuperacao_otima_pct'],
-        ))
-    else:
-        st.warning(t['optim_result_nok'].format(
-            constraint=constraint_rec,
-            ph=opt['ph_otimo'],
-            rec=opt['recuperacao_otima_pct'],
-        ))
+sb.markdown("---")
+sb.header(t['sidebar_header'])
+st.session_state.setdefault('ph', 2.0)
+st.session_state.setdefault('temp', 25.0)
+ph = sb.slider(t['ph_label'], 0.0, 7.0, step=0.1, key='ph')
+temp = sb.number_input(t['temp_label'], 0.0, 100.0, key='temp')
 
-    if df_curva.empty:
-        return
+quimica = {}
+for grupo, titulo in (('base', 'species'), ('ree', 'ree')):
+    sb.markdown("---")
+    sb.subheader(t[f'{titulo}_header'])
+    sb.caption(t[f'{titulo}_caption'])
+    for c, info in METAL_REGISTRY.items():
+        if info['grupo'] != grupo:
+            continue
+        st.session_state.setdefault(f'chk_{c}', info['ativo_padrao'])
+        # reatribuir evita que o Streamlit descarte o valor de um campo escondido
+        st.session_state[f'conc_{c}'] = st.session_state.get(f'conc_{c}', info['default_mmol'])
+        if sb.checkbox(info[f'label_{lang}'], key=f'chk_{c}'):
+            quimica[c] = sb.number_input(
+                t['conc_label'].format(symbol=info['label_curto']), min_value=0.01,
+                step=0.1 if grupo == 'ree' else 0.5, key=f'conc_{c}')
 
-    # Optimization curve
-    fig_o, ax_o = plt.subplots(figsize=(8, 4))
-    fig_o.patch.set_facecolor('#FFFFFF')
-    ax_o.set_facecolor('#FAFBFC')
-    for spine in ['top', 'right']:
-        ax_o.spines[spine].set_visible(False)
+sb.markdown("---")
+sb.subheader(t['plant_header'])
+opcoes = [nome_limpo(c) for c in quimica if c != 'S(6)']
+if sb.checkbox(t['cascade_toggle'], key='cascata'):
+    sb.caption(t['cascade_caption'])
+    alvos = sb.multiselect(t['cascade_order_label'], opcoes, default=opcoes[:2])
+else:
+    alvo = sb.selectbox(t['single_target_label'], opcoes,
+                        index=opcoes.index('Al') if 'Al' in opcoes else 0)
+    alvos = [alvo] if alvo else []
 
-    ax_o.plot(df_curva['NaOH (mmol)'], df_curva[col_rec],
-              color='#2B6CB0', linewidth=1.8, marker='o', markersize=3.5, zorder=3)
+perda_pct = sb.slider(t['loss_label'], 0.5, 20.0, 1.0, 0.5, help=t['loss_help'])
+ph_teto = sb.slider(t['ceiling_label'], 7.0, 13.5, PH_TETO_PADRAO, 0.5)
 
-    # Mark optimal point
-    ax_o.scatter([opt['naoh_otimo_mmol']], [opt['recuperacao_otima_pct']],
-                 color='#E53E3E', s=80, zorder=5, label=f"Optimal (pH {opt['ph_otimo']:.2f})")
-
-    # Constraint line
-    ax_o.axhline(constraint_rec, color='#ED8936', linewidth=1.0,
-                 linestyle='--', label=f"Constraint: {constraint_rec}%")
-
-    ax_o.set_xlabel(t['optim_xlabel'], fontsize=9.5, color='#4A5568')
-    ax_o.set_ylabel(t['optim_ylabel'].format(alvo=alvo), fontsize=9.5, color='#4A5568')
-    ax_o.set_title(t['optim_curve_title'].format(alvo=alvo),
-                   fontsize=11, fontweight='600', color='#1A202C', pad=12)
-    ax_o.legend(fontsize=8.5, framealpha=0.9, edgecolor='#E2E8F0')
-    ax_o.grid(True, axis='y', alpha=0.2, linewidth=0.5)
-    ax_o.tick_params(colors='#4A5568', labelsize=8.5)
-    fig_o.tight_layout()
-    st.pyplot(fig_o)
-    plt.close(fig_o)
-
-
+sb.markdown("---")
+sb.subheader(t['econ_header'])
+preco = sb.number_input(t['econ_naoh_price'], 0.01, value=0.50, step=0.05, key='preco')
+vazao = sb.number_input(t['econ_flow'], 0.1, value=10.0, step=1.0)
+densidade = sb.number_input(t['econ_density'], 0.5, value=1.05, step=0.01)
+metal_ref = sb.selectbox(t['econ_ref'], opcoes, index=opcoes.index(alvos[-1]) if alvos else 0,
+                         help=t['econ_ref_help']) if opcoes else None
+teor = sb.number_input(t['econ_grade'], 0.01, 100.0, value=1.0, step=0.1)
+extracao = sb.number_input(t['econ_extraction'], 1.0, 100.0, value=90.0, step=1.0)
 
 # ==========================================
-# HEADER BANNER
+# HEADER
 # ==========================================
-_db_badge_label = t.get('db_badge_llnl') if db_choice == DB_LLNL else t.get('db_badge_phreeqc')
-_header_badges = {
-    'en': {
-        'engine': f'Engine: {_db_badge_label}',
-        'species': '14 Configurable Species',
-        'export': 'CSV / Excel / PNG Export',
-    },
-    'pt': {
-        'engine': f'Motor: {_db_badge_label}',
-        'species': '14 Espécies Configuráveis',
-        'export': 'Exportação CSV / Excel / PNG',
-    },
-}
-hb = _header_badges[lang_code]
-
 st.markdown(f"""
 <div class="header-banner">
-    <div class="header-title">
-        Hydromet Simulator
-        <span class="header-version">v0.3</span>
-    </div>
-    <div class="header-subtitle">
-        {t['app_subtitle'].replace('**', '').replace('*', '')}
-    </div>
+    <div class="header-title">Hydromet Simulator
+        <span class="header-version">v{ENGINE_VERSION}</span></div>
+    <div class="header-subtitle">{t['app_subtitle'].replace('*', '')}</div>
     <div class="header-badges">
-        <span class="header-badge"><span class="header-badge-dot"></span>{hb['engine']}</span>
-        <span class="header-badge"><span class="header-badge-dot"></span>{hb['species']}</span>
-        <span class="header-badge"><span class="header-badge-dot"></span>{hb['export']}</span>
+        <span class="header-badge"><span class="header-badge-dot"></span>PHREEQC / {DB_LABELS[db]}</span>
+        <span class="header-badge"><span class="header-badge-dot"></span>{t['badge_species'].format(n=len(METAL_REGISTRY))}</span>
+        <span class="header-badge"><span class="header-badge-dot"></span>CSV / Excel / PNG</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
-
-# Methodology section
 with st.expander(f"📖 {t['methodology_header']}"):
-    st.markdown(f"""<div class="methodology-box">{t['methodology_text']}</div>""",
-                unsafe_allow_html=True)
+    st.markdown(t['methodology_text'])
 
-st.markdown('<hr class="section-divider">', unsafe_allow_html=True)
 
 # ==========================================
-# SIDEBAR — INPUT PARAMETERS
+# CACHED COMPUTATION
+# Parâmetros como tuplas: entram na chave do cache. O preço do NaOH fica fora.
 # ==========================================
-st.sidebar.header(t['sidebar_header'])
+@st.cache_data(show_spinner=False, max_entries=50)
+def simular(ph, temp, quimica, alvos, db, perda_pct, ph_teto, versao):
+    q = dict(quimica)
+    return rodar_circuito_cascata(
+        {'pH': ph, 'temperature': temp}, q, 'NaOH', obter_minerais(q, db), list(alvos),
+        database=db, perda_max=perda_pct / 100, ph_teto=ph_teto)
 
-# Se um preset foi escolhido, usa seus valores como default para os widgets
-_preset_data = COMPOSITION_PRESETS.get(preset_key, {})
-ph_inicial = st.sidebar.slider(
-    t['ph_label'], 0.0, 7.0,
-    float(_preset_data.get('_pH', 2.0)),
-    0.1,
-)
-temp = st.sidebar.number_input(
-    t['temp_label'],
-    value=float(_preset_data.get('_temp', 25.0)),
-    min_value=0.0,
-    max_value=100.0,
-)
 
-st.sidebar.markdown("---")
-st.sidebar.subheader(t['species_header'])
-st.sidebar.caption(t['species_caption'])
+@st.cache_data(show_spinner=False, max_entries=50)
+def otimizar(ph, temp, quimica, alvo, db, perda_pct, ph_teto, versao):
+    q, params = dict(quimica), {'pH': ph, 'temperature': temp}
+    if ph_teto == PH_TETO_PADRAO:
+        pronto = precompute.ler(precompute.chave('otim', params, q, alvo, db, perda_pct))
+        if pronto:
+            return {**pronto[0], 'df_curva': pronto[1]}
+    return otimizar_naoh(params, q, 'NaOH', obter_minerais(q, db), alvo, database=db,
+                         perda_max_pct=perda_pct, ph_teto=ph_teto)
 
-# Dynamic metal inputs from METAL_REGISTRY — base metals
-metais_ativos = []
-quimica_bruta = {}
-label_key = f"label_{lang_code}"
 
-for chave, info in METAL_REGISTRY.items():
-    if info.get('grupo') != 'base':
-        continue
-    # Valor default: preset (se ativo) ou default do registro
-    _preset_conc = _preset_data.get(chave)
-    _default_ativo = (chave in _preset_data) if preset_key else info['ativo_padrao']
-    ativo = st.sidebar.checkbox(
-        info[label_key],
-        value=_default_ativo,
-        key=f"chk_{chave}",
-    )
-    if ativo:
-        conc = st.sidebar.number_input(
-            t['conc_label'].format(symbol=info['label_curto']),
-            value=float(_preset_conc) if _preset_conc is not None else info['default_mmol'],
-            min_value=0.1,
-            step=0.5,
-            key=f"conc_{chave}",
-        )
-        metais_ativos.append(chave)
-        quimica_bruta[chave] = conc
+@st.cache_data(show_spinner=False, max_entries=50)
+def sensibilidade(ph, temp, quimica, alvo, db, perda_pct, ph_teto, ph_corte, versao):
+    q, params = dict(quimica), {'pH': ph, 'temperature': temp}
+    if ph_teto == PH_TETO_PADRAO:
+        pronto = precompute.ler(precompute.chave('sens', params, q, alvo, db, perda_pct))
+        if pronto:
+            return pronto
+    return rodar_analise_sensibilidade(params, q, 'NaOH', obter_minerais(q, db), alvo,
+                                       ph_corte, database=db)
 
-# REE section — separated visually
-st.sidebar.markdown("---")
-st.sidebar.subheader(t['ree_header'])
-st.sidebar.caption(t['ree_caption'])
 
-for chave, info in METAL_REGISTRY.items():
-    if info.get('grupo') != 'ree':
-        continue
-    ativo = st.sidebar.checkbox(
-        info[label_key],
-        value=info['ativo_padrao'],
-        key=f"chk_{chave}",
-    )
-    if ativo:
-        conc = st.sidebar.number_input(
-            t['conc_label'].format(symbol=info['label_curto']),
-            value=info['default_mmol'],
-            min_value=0.01,
-            step=0.1,
-            key=f"conc_{chave}",
-        )
-        metais_ativos.append(chave)
-        quimica_bruta[chave] = conc
+def mostrar_fig(fig):
+    """Draw a figure and release it."""
+    st.pyplot(fig)
+    plt.close(fig)
 
-st.sidebar.markdown("---")
-st.sidebar.subheader(t['plant_header'])
-usar_cascata = st.sidebar.checkbox(t['cascade_toggle'], value=False)
 
-# Target options (cations only, exclude S(6))
-metais_alvo_opcoes = [
-    info['label_curto']
-    for chave, info in METAL_REGISTRY.items()
-    if chave in metais_ativos and chave != 'S(6)'
-]
+def tabela(df):
+    """Show a table with headers and stage roles in the current language."""
+    df = df.rename(columns={c: t['cols'].get(c, c) for c in df.columns})
+    num = {c: '{:.4g}' for c in df.select_dtypes('number').columns}
+    st.dataframe(df.style.format(num, na_rep='—'), width='stretch', hide_index=True)
 
-if usar_cascata:
-    st.sidebar.caption(t['cascade_caption'])
-    ordem_cascata = st.sidebar.multiselect(
-        t['cascade_order_label'],
-        options=metais_alvo_opcoes,
-        default=metais_alvo_opcoes[:2] if len(metais_alvo_opcoes) >= 2 else metais_alvo_opcoes,
-        key="ordem_cascata",
-    )
-else:
-    alvo_simples = st.sidebar.selectbox(
-        t['single_target_label'],
-        options=metais_alvo_opcoes if metais_alvo_opcoes else ['—'],
-        key="alvo_simples",
-    )
 
 # ==========================================
-# SIDEBAR v0.4 — Economic Parameters & Analysis Toggles
+# RUN
 # ==========================================
-st.sidebar.markdown("---")
-st.sidebar.subheader(t['econ_header'])
-preco_naoh   = st.sidebar.number_input(t['econ_naoh_price'], value=0.50, min_value=0.01, step=0.05, format="%.2f", key='preco_naoh')
-vazao_alim   = st.sidebar.number_input(t['econ_flow'],       value=10.0, min_value=0.1,  step=1.0,  format="%.1f", key='vazao_alim')
-densidade    = st.sidebar.number_input(t['econ_density'],    value=1.05, min_value=0.5,  step=0.01, format="%.2f", key='densidade')
-
-st.sidebar.markdown("---")
-rodar_sens   = st.sidebar.checkbox(t['sens_toggle'],  value=False, key='rodar_sens')
-if rodar_sens:
-    st.sidebar.caption(t['sens_toggle_caption'])
-rodar_optim  = st.sidebar.checkbox(t['optim_toggle'], value=False, key='rodar_optim')
-if rodar_optim:
-    st.sidebar.caption(t['optim_toggle_caption'])
-    constraint_rec = st.sidebar.slider(t['optim_constraint'], 50, 99, 90, key='constraint_rec')
-else:
-    constraint_rec = 90
-
-# ==========================================
-# VALIDATION
-# ==========================================
-pode_simular = True
-if len(metais_ativos) < 2:
+if len(quimica) < 2:
     st.warning(t['warn_min_species'])
-    pode_simular = False
-
-if usar_cascata and (not metais_alvo_opcoes or len(ordem_cascata) < 1):
+elif not alvos:
     st.warning(t['warn_min_stages'])
-    pode_simular = False
+if st.button(f"▶  {t['run_button']}", type='primary', disabled=len(quimica) < 2 or not alvos):
+    st.session_state['pedido'] = dict(
+        ph=ph, temp=temp, quimica=tuple(quimica.items()), db=db, perda_pct=perda_pct,
+        ph_teto=ph_teto, versao=ENGINE_VERSION)
+    st.session_state['pedido_alvos'] = tuple(alvos)
 
-# ==========================================
-# RUN SIMULATION
-# ==========================================
-if st.button(f"▶  {t['run_button']}", type="primary", disabled=not pode_simular):
+pedido = st.session_state.get('pedido')
+if pedido is None:
+    st.stop()
+alvos_p = st.session_state['pedido_alvos']
+entrada_atual = dict(ph=ph, temp=temp, quimica=tuple(quimica.items()), db=db,
+                     perda_pct=perda_pct, ph_teto=ph_teto, versao=ENGINE_VERSION)
+if entrada_atual != pedido or tuple(alvos) != alvos_p:
+    st.info(t['stale'])
+
+try:
     with st.spinner(t['spinner_text']):
+        tanques = simular(alvos=alvos_p, **pedido)
+except Exception as erro:
+    st.error(t['error_title'])
+    st.exception(erro)
+    st.stop()
 
-        fisico = {'pH': ph_inicial, 'temperature': temp}
-        qual_reagente = 'NaOH'
-        quais_minerais = obter_minerais(metais_ativos, database=db_choice)
+if any(r.motivo in (PARADA_LIMITE, PARADA_TEMPO) for r in tanques):
+    st.error(t['finished_incomplete'])
+else:
+    st.success(t['finished_ok'].format(n=len(tanques)))
+for i, r in enumerate(tanques, start=1):
+    texto = f"**T{i} ({r.alvo})**: " + t[f'stop_{r.motivo}']
+    (st.caption if r.motivo == PARADA_SMART_STOP else st.warning)(texto)
 
-        try:
-            if usar_cascata:
-                # ── CASCADE MODE ──────────────────────────
-                resultados = rodar_circuito_cascata(
-                    fisico, quimica_bruta, qual_reagente,
-                    quais_minerais, ordem_cascata,
-                    database=db_choice,
-                )
+for col, (i, r) in zip(st.columns(len(tanques)), enumerate(tanques, start=1)):
+    col.metric(t['stage_metric_label'].format(n=i, target=r.alvo), f'pH {r.ph:.2f}',
+               f'{r.naoh_mmol:.2f} mmol NaOH', delta_color='off')
 
-                st.success(t['cascade_success'].format(n=len(resultados)))
+aba_g, aba_b, aba_e, aba_o, aba_s, aba_d = st.tabs(t['tabs'])
 
-                # Summary metrics
-                cols_metricas = st.columns(len(resultados))
-                for idx, (alvo, df) in enumerate(resultados):
-                    with cols_metricas[idx]:
-                        ph_final = df['pH'].iloc[-1]
-                        reagente_total = df['Reagente_Adicionado_mmol'].iloc[-1]
-                        st.metric(
-                            label=t['stage_metric_label'].format(n=idx+1, target=alvo),
-                            value=f"pH {ph_final:.2f}",
-                            delta=f"{reagente_total:.1f} mmol NaOH",
-                        )
+with aba_g:
+    for i, r in enumerate(tanques, start=1):
+        fig = plots.titulacao(r, t['chart_title'].format(n=i, target=r.alvo), t)
+        st.download_button(t['btn_png'].format(n=i), exportar_grafico(fig),
+                           f'hydromet_T{i}.png', 'image/png', key=f'png{i}')
+        mostrar_fig(fig)
 
-                st.markdown("---")
+balanco, balanco_g = calcular_balanco_massa(tanques), calcular_balanco_global(tanques)
+with aba_b:
+    st.subheader(t['mb_global'])
+    tabela(balanco_g)
+    st.subheader(t['mb_stage'])
+    st.caption(t['mb_terms'])
+    tabela(balanco)
+    c1, c2 = st.columns(2)
+    c1.download_button(t['btn_csv'], exportar_csv(tanques), 'hydromet.csv', 'text/csv')
+    c2.download_button(t['btn_excel'], exportar_excel(tanques, balanco, balanco_g),
+                       'hydromet.xlsx')
 
-                # Charts in tabs
-                tabs = st.tabs([
-                    t['stage_tab_label'].format(n=i+1, target=alvo)
-                    for i, (alvo, _) in enumerate(resultados)
-                ])
-                figs = []
-                for idx, (alvo, df) in enumerate(resultados):
-                    with tabs[idx]:
-                        if len(df) < 2:
-                            st.warning(t['warn_saturated'].format(target=alvo))
-                        fig = criar_grafico(
-                            df,
-                            t['chart_title_cascade'].format(n=idx+1, target=alvo),
-                            metais_ativos,
-                        )
-                        st.pyplot(fig)
-                        figs.append(fig)
+with aba_e:
+    ref = metal_ref if metal_ref in tanques[0].entrada else None
+    df_eco, g = calcular_custo_operacional(tanques, preco, vazao, densidade, ref, teor, extracao)
 
-                # Mass balance table
-                st.markdown("---")
-                st.subheader(t['mass_balance_header'])
-                balanco_df = calcular_balanco_massa(quimica_bruta, resultados)
+    def _f(v, fmt='{:,.2f}'):
+        return '—' if v is None else fmt.format(v)
 
-                # Rename columns to match locale
-                col_map = {
-                    'Estágio': t['col_stage'],
-                    'Íon': t['col_ion'],
-                    'Entrada (mmol)': t['col_input'],
-                    'Saída (mmol)': t['col_output'],
-                    'Precipitado (mmol)': t['col_precipitated'],
-                    'Remoção (%)': t['col_removal'],
-                }
-                balanco_display = balanco_df.rename(columns=col_map)
+    m = st.columns(3)
+    m[0].metric(t['econ_naoh'], f"{g['naoh_g_L']:.2f} g/L")
+    m[1].metric(t['econ_h'], f"${g['custo_usd_h']:.2f}")
+    m[2].metric(t['econ_ano'], f"${g['custo_usd_ano']:,.0f}")
+    m = st.columns(3)
+    m[0].metric(t['econ_kg_ore'], _f(g['naoh_kg_t_minerio']))
+    m[1].metric(t['econ_usd_ore'], _f(g['custo_usd_t_minerio']))
+    m[2].metric(t['econ_usd_rec'].format(m=ref), _f(g['custo_usd_kg_recuperado']))
+    st.caption(t['econ_note'])
+    tabela(df_eco)
+    st.subheader(t['econ_price_sens'])
+    tabela(sensibilidade_preco(g['custo_usd_h'], preco))
+    st.download_button(t['btn_csv'], df_eco.to_csv(index=False).encode('utf-8-sig'),
+                       'hydromet_opex.csv', 'text/csv', key='csv_eco')
 
-                st.dataframe(
-                    balanco_display.style.format({
-                        t['col_input']: '{:.4f}',
-                        t['col_output']: '{:.4f}',
-                        t['col_precipitated']: '{:.4f}',
-                        t['col_removal']: '{:.2f}%',
-                    }),
-                    use_container_width=True,
-                    hide_index=True,
-                )
+alvo_an = alvos_p[0]
+with aba_o:
+    st.caption(t['opt_caption'].format(alvo=alvo_an))
+    if st.checkbox(t['opt_run'], key='run_opt'):
+        with st.spinner(t['spinner_text']):
+            o = otimizar(alvo=alvo_an, **pedido)
+        if o['viavel']:
+            st.success(t['opt_ok'].format(**{k: o[k] for k in
+                       ('ph', 'naoh_mmol', 'remocao_pct', 'perda_pct')}, alvo=alvo_an))
+        else:
+            st.warning(t['opt_nok'].format(alvo=alvo_an))
+        mostrar_fig(plots.otimizacao(o, t))
+        st.download_button(t['btn_csv'], o['df_curva'].to_csv(index=False).encode('utf-8-sig'),
+                           'hydromet_optimization.csv', 'text/csv', key='csv_opt')
 
-                # Export buttons
-                st.markdown("---")
-                st.subheader(t['export_header'])
-                col_exp1, col_exp2, col_exp3 = st.columns(3)
+with aba_s:
+    st.caption(t['sens_caption'].format(alvo=alvo_an))
+    if st.checkbox(t['sens_run'], key='run_sens'):
+        with st.spinner(t['spinner_text']):
+            o = otimizar(alvo=alvo_an, **pedido)
+            res = (sensibilidade(alvo=alvo_an, ph_corte=o['ph'], **pedido)
+                   if o['viavel'] else None)
+        if res is None:
+            st.warning(t['opt_nok'].format(alvo=alvo_an))
+        else:
+            base_s, df_s = res
+            st.write(t['sens_base'].format(**base_s))
+            mostrar_fig(plots.tornado(df_s, t))
+            tabela(df_s)
+            st.download_button(t['btn_csv'], df_s.to_csv(index=False).encode('utf-8-sig'),
+                               'hydromet_sensitivity.csv', 'text/csv', key='csv_sens')
 
-                with col_exp1:
-                    csv_bytes = exportar_csv(resultados)
-                    st.download_button(
-                        f"📄 {t['btn_csv']}",
-                        data=csv_bytes,
-                        file_name="hydromet_results.csv",
-                        mime="text/csv",
-                    )
-                with col_exp2:
-                    excel_bytes = exportar_excel(resultados, balanco_df)
-                    st.download_button(
-                        f"📊 {t['btn_excel']}",
-                        data=excel_bytes,
-                        file_name="hydromet_results.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    )
-                with col_exp3:
-                    for idx, fig in enumerate(figs):
-                        png_bytes = exportar_grafico(fig)
-                        st.download_button(
-                            t['btn_png'].format(n=idx+1),
-                            data=png_bytes,
-                            file_name=f"hydromet_stage_{idx+1}.png",
-                            mime="image/png",
-                            key=f"dl_png_{idx}",
-                        )
-
-                # Simulation parameters
-                with st.expander(f"🔬 {t['details_header']}"):
-                    st.json({
-                        t['detail_engine']: f'PHREEQC v3 / {DB_LABELS[db_choice]}',
-                        t['detail_reagent']: qual_reagente,
-                        t['detail_increment']: '0.5 mmol/step',
-                        t['detail_minerals']: quais_minerais,
-                        t['detail_active']: metais_ativos,
-                        t['detail_cascade']: ordem_cascata,
-                        t['detail_ph']: ph_inicial,
-                        t['detail_temp']: temp,
-                    })
-
-                # ---- v0.4: Economic Analysis ----
-                with st.expander(t['econ_section_header'], expanded=True):
-                    df_eco, metricas = calcular_custo_operacional(
-                        resultados, quimica_bruta, preco_naoh, vazao_alim, densidade
-                    )
-                    col_e1, col_e2, col_e3 = st.columns(3)
-                    with col_e1:
-                        st.metric(t['econ_metric_naoh_h'],
-                                  f"{metricas['naoh_total_g_L']:.2f} g/L")
-                    with col_e2:
-                        st.metric(t['econ_metric_cost_h'],
-                                  f"${metricas['custo_total_usd_h']:.2f}")
-                    with col_e3:
-                        st.metric(t['econ_metric_cost_ano'],
-                                  f"${metricas['custo_total_usd_ano']:,.0f}")
-                    st.caption(t['econ_table_caption'])
-                    col_map_eco = {
-                        'Estágio':            t['econ_col_stage'],
-                        'Metal':             t['econ_col_metal'],
-                        'NaOH (g/L)':        t['econ_col_naoh_gL'],
-                        'NaOH (kg/ton)':     t['econ_col_naoh_kgton'],
-                        'Precipitado (g/L)': t['econ_col_precip'],
-                        'Custo NaOH (USD/h)': t['econ_col_cost_h'],
-                        'Custo (USD/kg metal)': t['econ_col_cost_kg'],
-                    }
-                    st.dataframe(
-                        df_eco.rename(columns=col_map_eco),
-                        use_container_width=True, hide_index=True,
-                    )
-
-                # ---- v0.4: Sensitivity Analysis ----
-                if rodar_sens:
-                    with st.expander(t['sens_section_header'], expanded=True):
-                        alvo_sens = ordem_cascata[0] if ordem_cascata else metais_ativos[0]
-                        prog_bar = st.progress(0.0)
-                        with st.spinner(t['sens_spinner']):
-                            df_sens = rodar_analise_sensibilidade(
-                                fisico, quimica_bruta, qual_reagente,
-                                quais_minerais, alvo_sens, database=db_choice,
-                                callback=lambda p: prog_bar.progress(p),
-                            )
-                        prog_bar.empty()
-                        _mostrar_sensitivity(df_sens, alvo_sens, t)
-
-                # ---- v0.4: NaOH Optimization ----
-                if rodar_optim:
-                    with st.expander(t['optim_section_header'], expanded=True):
-                        alvo_optim = ordem_cascata[0] if ordem_cascata else metais_ativos[0]
-                        prog_bar2 = st.progress(0.0)
-                        with st.spinner(t['optim_spinner']):
-                            opt = otimizar_naoh(
-                                fisico, quimica_bruta, qual_reagente,
-                                quais_minerais, alvo_optim, database=db_choice,
-                                constraint_pct=constraint_rec,
-                                callback=lambda p: prog_bar2.progress(p),
-                            )
-                        prog_bar2.empty()
-                        _mostrar_otimizacao(opt, constraint_rec, t)
-
-            else:
-                # ── SINGLE-STAGE MODE ─────────────────────
-                df_unico = motor_titulacao_universal(
-                    fisico, quimica_bruta, qual_reagente,
-                    quais_minerais, alvo_simples,
-                    database=db_choice,
-                )
-
-                st.success(t['single_success'])
-
-                # Metrics
-                col_m1, col_m2 = st.columns(2)
-                with col_m1:
-                    st.metric(t['metric_ph'], f"{df_unico['pH'].iloc[-1]:.2f}")
-                with col_m2:
-                    st.metric(
-                        t['metric_naoh'],
-                        f"{df_unico['Reagente_Adicionado_mmol'].iloc[-1]:.1f} mmol",
-                    )
-
-                if len(df_unico) < 2:
-                    st.warning(t['warn_precipitating'].format(target=alvo_simples))
-
-                fig_unica = criar_grafico(
-                    df_unico,
-                    t['chart_title_single'].format(target=alvo_simples),
-                    metais_ativos,
-                )
-                st.pyplot(fig_unica)
-
-                # Mass balance (single stage)
-                st.markdown("---")
-                st.subheader(t['mass_balance_header'])
-                balanco_single_df = calcular_balanco_massa(
-                    quimica_bruta, [(alvo_simples, df_unico)]
-                )
-                col_map_single = {
-                    'Estágio': t['col_stage'],
-                    'Íon': t['col_ion'],
-                    'Entrada (mmol)': t['col_input'],
-                    'Saída (mmol)': t['col_output'],
-                    'Precipitado (mmol)': t['col_precipitated'],
-                    'Remoção (%)': t['col_removal'],
-                }
-                balanco_single_display = balanco_single_df.rename(columns=col_map_single)
-                st.dataframe(
-                    balanco_single_display.style.format({
-                        t['col_input']: '{:.4f}',
-                        t['col_output']: '{:.4f}',
-                        t['col_precipitated']: '{:.4f}',
-                        t['col_removal']: '{:.2f}%',
-                    }),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-
-                st.markdown("---")
-                st.subheader(t['export_header'])
-                col_e1, col_e2, col_e3 = st.columns(3)
-
-                resultados_single = [(alvo_simples, df_unico)]
-                with col_e1:
-                    csv_bytes = exportar_csv(resultados_single)
-                    st.download_button(
-                        f"📄 {t['btn_csv']}",
-                        data=csv_bytes,
-                        file_name="hydromet_single_stage.csv",
-                        mime="text/csv",
-                    )
-                with col_e2:
-                    excel_bytes = exportar_excel(resultados_single)
-                    st.download_button(
-                        f"📊 {t['btn_excel']}",
-                        data=excel_bytes,
-                        file_name="hydromet_single_stage.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    )
-                with col_e3:
-                    png_bytes = exportar_grafico(fig_unica)
-                    st.download_button(
-                        f"🖼️ {t['btn_png_single']}",
-                        data=png_bytes,
-                        file_name="hydromet_single_stage.png",
-                        mime="image/png",
-                    )
-
-                with st.expander(f"🔬 {t['details_header']}"):
-                    st.json({
-                        t['detail_engine']: f'PHREEQC v3 / {DB_LABELS[db_choice]}',
-                        t['detail_reagent']: qual_reagente,
-                        t['detail_increment']: '0.5 mmol/step',
-                        t['detail_minerals']: quais_minerais,
-                        t['detail_active']: metais_ativos,
-                        t['detail_target']: alvo_simples,
-                        t['detail_ph']: ph_inicial,
-                        t['detail_temp']: temp,
-                    })
-
-                # ---- v0.4: Economic Analysis ----
-                with st.expander(t['econ_section_header'], expanded=True):
-                    df_eco_s, metricas_s = calcular_custo_operacional(
-                        [(alvo_simples, df_unico)], quimica_bruta,
-                        preco_naoh, vazao_alim, densidade
-                    )
-                    col_es1, col_es2, col_es3 = st.columns(3)
-                    with col_es1:
-                        st.metric(t['econ_metric_naoh_h'],
-                                  f"{metricas_s['naoh_total_g_L']:.2f} g/L")
-                    with col_es2:
-                        st.metric(t['econ_metric_cost_h'],
-                                  f"${metricas_s['custo_total_usd_h']:.2f}")
-                    with col_es3:
-                        st.metric(t['econ_metric_cost_ano'],
-                                  f"${metricas_s['custo_total_usd_ano']:,.0f}")
-                    st.caption(t['econ_table_caption'])
-                    col_map_eco_s = {
-                        'Estágio':            t['econ_col_stage'],
-                        'Metal':             t['econ_col_metal'],
-                        'NaOH (g/L)':        t['econ_col_naoh_gL'],
-                        'NaOH (kg/ton)':     t['econ_col_naoh_kgton'],
-                        'Precipitado (g/L)': t['econ_col_precip'],
-                        'Custo NaOH (USD/h)': t['econ_col_cost_h'],
-                        'Custo (USD/kg metal)': t['econ_col_cost_kg'],
-                    }
-                    st.dataframe(
-                        df_eco_s.rename(columns=col_map_eco_s),
-                        use_container_width=True, hide_index=True,
-                    )
-
-                # ---- v0.4: Sensitivity Analysis ----
-                if rodar_sens:
-                    with st.expander(t['sens_section_header'], expanded=True):
-                        prog_bar_s = st.progress(0.0)
-                        with st.spinner(t['sens_spinner']):
-                            df_sens_s = rodar_analise_sensibilidade(
-                                fisico, quimica_bruta, qual_reagente,
-                                quais_minerais, alvo_simples, database=db_choice,
-                                callback=lambda p: prog_bar_s.progress(p),
-                            )
-                        prog_bar_s.empty()
-                        _mostrar_sensitivity(df_sens_s, alvo_simples, t)
-
-                # ---- v0.4: NaOH Optimization ----
-                if rodar_optim:
-                    with st.expander(t['optim_section_header'], expanded=True):
-                        prog_bar_o = st.progress(0.0)
-                        with st.spinner(t['optim_spinner']):
-                            opt_s = otimizar_naoh(
-                                fisico, quimica_bruta, qual_reagente,
-                                quais_minerais, alvo_simples, database=db_choice,
-                                constraint_pct=constraint_rec,
-                                callback=lambda p: prog_bar_o.progress(p),
-                            )
-                        prog_bar_o.empty()
-                        _mostrar_otimizacao(opt_s, constraint_rec, t)
-
-        except Exception as e:
-            st.error(t['error_title'])
-            st.warning(t['error_detail'].format(e=e))
-            with st.expander(t['error_trace']):
-                st.exception(e)
+with aba_d:
+    q_p = dict(pedido['quimica'])
+    st.json({'engine': f"PHREEQC / {pedido['db']}", 'engine_version': ENGINE_VERSION,
+             'titrant': 'NaOH', 'phases': obter_minerais(q_p, pedido['db']),
+             'feed_mmol_per_kgw': q_p, 'stages': list(alvos_p), 'inlet_pH': pedido['ph'],
+             'temperature_C': pedido['temp'], 'max_loss_pct': pedido['perda_pct'],
+             'pH_ceiling': pedido['ph_teto'], 'stop_reasons': [r.motivo for r in tanques]})
