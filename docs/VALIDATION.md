@@ -27,7 +27,7 @@ The paper does not state the sulfate of each sample, and sulfate raises solubili
 
 What it means:
 - The model keeps Fe dissolved up to a higher pH than measured.
-- In acid, gibbsite fits Al far better than the Al(OH)3(a) the app uses in phreeqc.dat. For fresh solid in alkaline water (next section), Al(OH)3(a) is closer.
+- In acid, gibbsite fits Al far better than the Al(OH)3(a) the app uses in phreeqc.dat. For fresh solid in alkaline water (section below), Al(OH)3(a) is closer.
 - The authors measured log Ksp = -38.9 ± 0.3 for Fe and -34.1 ± 0.5 for Al. In the app's form (add 42) that is 3.1 and 7.9, against 4.891 for Fe(OH)3(a), 10.8 for Al(OH)3(a) and 8.11 for gibbsite.
 - A compilation ([equilibriumdata](https://equilibriumdata.github.io/docs/COST/Fe.pdf)) lists 3.50 ± 0.20 for 2-line ferrihydrite; its columns are hard to read in the extracted text.
 - Temperature was not stated in the parts read; 25 °C was assumed.
@@ -44,7 +44,53 @@ The app offers a third choice: phreeqc.dat with the Fe and Al constants measured
 | Al | 4.0 | 19 to 46 | 8 to 213 |
 | Al | 4.7 | 0.12 to 0.27 | 0.09 to 2.2 |
 
-This is **not a validation**: the same data set the constants. Another study is needed to test it. The constants were derived with MINTEQA2, whose other constants differ from phreeqc.dat, and no temperature dependence is known. Outside pH 3 to 4.7 the option is untested or worse: in alkaline water (next section) it makes Al about 115 times too insoluble.
+This is **a fit, not a validation**: the same data set the constants. The independent tests are in the next section. The constants were derived with MINTEQA2, whose other constants differ from phreeqc.dat, and no temperature dependence is known. Outside pH 3 to 4.7 the option is untested or worse: in alkaline water (section below) it makes Al about 115 times too insoluble.
+
+## Independent tests of the AMD-calibrated option
+
+**Result: mixed. It is not validated.**
+
+### Field mixing test
+
+Source: [Nordstrom (2020)](https://doi.org/10.3390/min10060547), tables 1 and 2. Acid mine water (pH 3.25) meets a clean creek, and the mixed water was measured. None of these data set any constant here. Columns were rebuilt from the PDF text; our unreacted mix gives 8.74 mg/L Al against 8.75 in the paper. CO2 is open to the air, as in the paper.
+
+| Option | pH | Dissolved Al (mg/L) |
+|---|---|---|
+| **Measured** | **4.90** | **5.06** |
+| Default, Al(OH)3(a) | 5.33 | 6.38 |
+| Default constants with gibbsite | 4.39 | 5.16 |
+| llnl.dat | 4.26 | 3.81 |
+| AMD-calibrated | 4.15 | 4.84 |
+
+- Al: the AMD-calibrated option is close (4% low); the default is 26% high.
+- pH: the AMD-calibrated option is worse (0.75 too low) than the default (0.43 too high).
+- Fe cannot be judged here. Most of the dissolved Fe was Fe(II), and the paper says fine iron particles passed the filter.
+- The paper found that the solid was better described by basaluminite, an Al sulfate this simulator does not include. Its log K there is 24.0.
+- The AMD constants have no temperature correction; the mixed water was near 16 °C.
+
+### Iron constants from other sources
+
+Form: Fe(OH)3 + 3H+ = Fe3+ + 3H2O.
+
+| Source | log K |
+|---|---|
+| AMD-calibrated option | 3.1 |
+| Nordstrom (2020), used for acid mine water, citing earlier field data | 3.0 |
+| [Yu et al. (2002)](https://www.jstage.jst.go.jp/article/geochemj1966/36/2/36_2_119/_pdf), 2-line ferrihydrite, nitrate solutions, 25 °C | 4.23 ± 0.70 (their 8.46 ± 1.40, for two Fe) |
+| Range cited by Yu et al. | 3 to 5 |
+| Default database | 4.891 |
+
+Fe in acid mine water supports the AMD value. Clean lab ferrihydrite supports the default value. Yu et al. call theirs an apparent, not an equilibrium, constant. The paper's data on schwertmannite, an iron sulfate, show a second solid that this simulator does not include.
+
+### What we can say
+
+The calibrated option is a fit to one study. It is not clearly better than the default outside that study. A sulfate solid for Fe and for Al is probably needed.
+
+## Optimizer against brute force
+
+The optimizer uses one simulation. We compared it with separate runs at each dose (0, 1, 2 mmol...) in 30 cases (every preset, protected metal and chemistry option), 2177 runs in all. **All 30 agreed**: the optimizer never removed less than the brute force by more than 0.08 percentage points, and never used more than 0.6 mmol extra NaOH.
+
+Both use the same PHREEQC engine, so this checks the search, not the chemistry. Reproduce: `python scripts/check_optimizer.py`.
 
 ## Aluminum in alkaline water: measured, primary source read
 

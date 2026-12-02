@@ -5,7 +5,7 @@ Brines from mining often mix Fe, Al, Ca, Mg, Mn, Zn, Cu, rare earths and sulfate
 
 ## Status
 
-Version 0.5 (see `ENGINE_VERSION` in `engine.py`). Against published measurements, Mg is close, but **Fe and Al are far too soluble in acid water** in the default database. The AMD-calibrated option is closer, but it has not been tested on independent data. Read [docs/VALIDATION.md](docs/VALIDATION.md) before using the numbers. The ML module does not exist yet.
+Version 0.5 (see `ENGINE_VERSION` in `engine.py`). Against published measurements, Mg is close, but **Fe and Al are far too soluble in acid water** in the default database. The AMD-calibrated option fits one study; an independent field test gave mixed results. Read [docs/VALIDATION.md](docs/VALIDATION.md) before using the numbers. The ML module does not exist yet.
 
 ## Features
 
